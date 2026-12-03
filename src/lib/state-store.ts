@@ -28,6 +28,9 @@ export type CodeVerifier = string & { __brand: "CodeVerifier" };
  *
  * The class also has a static method to create a new instance from a Request
  * object, this is useful when we need to get the store from the cookie.
+ *
+ * Cookies are named `<name>:<uuid>`. By default `name` is `__Host-oauth2`.
+ * `fromRequest` reads a cookie only when the full name matches.
  */
 export class StateStore {
 	states = new Set<State>();
@@ -126,41 +129,102 @@ export class StateStore {
 		return params.toString();
 	}
 
+	/**
+	 * Serialize the current state into a `Set-Cookie` header.
+	 *
+	 * The cookie name is `<resolved-name>:<uuid>`. `resolved-name` is
+	 * `__Host-<cookieName>` unless a `domain` is set or `secure` is `false`.
+	 * A `cookieName` that already starts with `__Host-` is kept as-is, and the
+	 * cookie is still emitted with `Secure`, `Path=/`, and no `Domain`.
+	 */
 	toSetCookie(
 		cookieName = "oauth2",
 		options: Omit<SetCookieInit, "value"> = {},
 	) {
 		let id = crypto.randomUUID();
-		return new SetCookie({
-			value: this.toString(),
+		let baseName = resolveStateCookieName(cookieName, options);
+		let hostCookie = baseName.startsWith("__Host-");
+
+		let header = new SetCookie({
 			httpOnly: true, // Prevents JavaScript from accessing the cookie
 			maxAge: 60 * 5, // 5 minutes
 			path: "/", // Allow the cookie to be sent to any path
-			sameSite: "Lax", // Prevents it from being sent in cross-site requests
+			sameSite: "Lax", // Sent on the top-level return from the identity provider
+			secure: true,
 			...options,
-			name: `${cookieName}:${id}`,
+			value: this.toString(),
+			name: `${baseName}:${id}`,
 		});
+
+		// `__Host-` requires Secure, Path=/, and no Domain. Enforce those even
+		// when the caller passed other attributes.
+		if (hostCookie) {
+			header.secure = true;
+			header.path = "/";
+			header.domain = undefined;
+		}
+
+		return header;
 	}
 
 	/**
-	 * Create a new instance from a Request object by getting the store from a
-	 * cookie with the given name.
+	 * Create a new instance from the request's cookies.
+	 *
+	 * A cookie is used only when its name is exactly `<resolved-name>:<uuid>`.
+	 * `resolved-name` follows the same rules as {@link StateStore.toSetCookie}.
+	 * Names that merely start with the configured name are ignored. Every
+	 * matching cookie is combined so concurrent flows (multiple tabs) can be
+	 * checked together.
 	 */
-	static fromRequest(request: Request, cookieName = "oauth2") {
+	static fromRequest(
+		request: Request,
+		cookieName = "oauth2",
+		options: Omit<SetCookieInit, "value"> = {},
+	) {
+		let baseName = resolveStateCookieName(cookieName, options);
+		let pattern = stateCookiePattern(baseName);
 		let cookie = new Cookie(request.headers.get("cookie") ?? "");
 
 		let params = new URLSearchParams();
 
 		for (let name of cookie.names) {
-			if (name.startsWith(cookieName)) {
-				let cookieInstance = cookie.get(name);
-				if (!cookieInstance) continue;
-				for (let [key, value] of new URLSearchParams(cookieInstance)) {
-					params.append(key, value);
-				}
+			if (!pattern.test(name)) continue;
+			let value = cookie.get(name);
+			if (!value) continue;
+			for (let [key, item] of new URLSearchParams(value)) {
+				params.append(key, item);
 			}
 		}
 
 		return new StateStore(params);
 	}
+}
+
+/**
+ * `__Host-` cookies must be Secure, Path=/, and host-only (no Domain).
+ * Skip adding the prefix when the caller sets a domain or turns Secure off.
+ * A name that already starts with `__Host-` is preserved, so those options
+ * do not remove the prefix.
+ */
+function resolveStateCookieName(
+	cookieName: string,
+	options: { domain?: string; secure?: boolean },
+) {
+	let name = cookieName || "oauth2";
+	if (name.startsWith("__Host-")) return name;
+	if (options.domain) return name;
+	if (options.secure === false) return name;
+	return `__Host-${name}`;
+}
+
+/** `crypto.randomUUID()` shape, matched case-sensitively against the cookie name. */
+const STATE_COOKIE_ID =
+	"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+
+function stateCookiePattern(cookieName: string) {
+	return new RegExp(`^${escapeRegExp(cookieName)}:${STATE_COOKIE_ID}$`);
+}
+
+function escapeRegExp(value: string) {
+	return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
