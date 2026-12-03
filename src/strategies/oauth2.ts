@@ -73,7 +73,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			// Empty string is treated as unset and falls back to the default name.
 			return this.options.cookie || "oauth2";
 		}
-		return this.options.cookie?.name ?? "oauth2";
+		return this.options.cookie?.name || "oauth2";
 	}
 
 	private get cookieOptions() {
@@ -156,7 +156,11 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 				options,
 			).toString();
 
-			let store = StateStore.fromRequest(request, this.cookieName);
+			let store = StateStore.fromRequest(
+				request,
+				this.cookieName,
+				this.cookieOptions,
+			);
 			store.set(state as State, codeVerifier as CodeVerifier);
 
 			throw redirect(url.toString(), {
@@ -168,7 +172,11 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			});
 		}
 
-		let store = StateStore.fromRequest(request, this.cookieName);
+		let store = StateStore.fromRequest(
+			request,
+			this.cookieName,
+			this.cookieOptions,
+		);
 
 		if (!store.has()) {
 			throw new ReferenceError("Missing state on cookie.");
@@ -391,17 +399,23 @@ export namespace OAuth2Strategy {
 		tokens: OAuth2Tokens;
 	}
 
-	export interface ConstructorOptions
-		extends Pick<AuthenticateOptions, "scopes" | "audience" | "resource"> {
+	export interface ConstructorOptions extends Pick<
+		AuthenticateOptions,
+		"scopes" | "audience" | "resource"
+	> {
 		/**
-		 * The name of the cookie used to keep state and code verifier around.
+		 * Name and attributes of the cookie that stores the OAuth state and PKCE
+		 * code verifier between the authorization redirect and the callback.
 		 *
-		 * The OAuth2 flow requires generating a random state and code verifier, and
-		 * then checking that the state matches when the user is redirected back to
-		 * the application. This is done to prevent CSRF attacks.
+		 * The cookie name is `<resolved-name>:<uuid>`. By default `resolved-name`
+		 * is `__Host-oauth2`: `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, and
+		 * no `Domain`. Only a cookie whose name matches that pattern exactly is
+		 * read on the callback.
 		 *
-		 * The state and code verifier are stored in a cookie, and this option
-		 * allows you to customize the name of that cookie if needed.
+		 * Pass `secure: false` to omit `Secure` and the `__Host-` prefix, for an
+		 * origin that is not a secure context. Setting `domain` also omits the
+		 * prefix, because a `__Host-` cookie cannot include a Domain attribute.
+		 * When the prefix is used, `Path` is `/` and `Domain` is omitted.
 		 *
 		 * @default "oauth2"
 		 */

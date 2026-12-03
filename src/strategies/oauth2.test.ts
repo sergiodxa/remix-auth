@@ -134,8 +134,9 @@ describe(OAuth2Strategy.name, () => {
 		let store = new StateStore();
 		store.set("random-state" as State, "random-code-verifier" as CodeVerifier);
 
+		let header = store.toSetCookie();
 		let cookie = new Cookie();
-		cookie.set("oauth2", store.toString());
+		cookie.set(header.name as string, header.value as string);
 
 		let request = new Request(
 			"https://example.com/callback?state=another-state&code=random-code",
@@ -518,6 +519,212 @@ describe(OAuth2Strategy.name, () => {
 			"https://api.example.com",
 			"https://internal.example.com",
 		]);
+	});
+
+	test("sets a host-only state cookie", async () => {
+		let strategy = new OAuth2Strategy<User>(options, verify);
+
+		let response = await catchResponse(
+			strategy.authenticate(new Request("https://remix.auth/login")),
+		);
+
+		let setCookie = new SetCookie(response.headers.get("set-cookie") ?? "");
+
+		expect(setCookie.name).toMatch(
+			/^__Host-oauth2:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+		);
+		expect(setCookie.secure).toBe(true);
+		expect(setCookie.httpOnly).toBe(true);
+		expect(setCookie.path).toBe("/");
+		expect(setCookie.sameSite).toBe("Lax");
+		expect(setCookie.domain).toBeUndefined();
+		expect(setCookie.maxAge).toBe(300);
+	});
+
+	test("uses the configured name under the host prefix", async () => {
+		let strategy = new OAuth2Strategy<User>(
+			{ ...options, cookie: "custom" },
+			verify,
+		);
+
+		let response = await catchResponse(
+			strategy.authenticate(new Request("https://remix.auth/login")),
+		);
+
+		let setCookie = new SetCookie(response.headers.get("set-cookie") ?? "");
+
+		expect(setCookie.name).toMatch(/^__Host-custom:[0-9a-f-]{36}$/);
+		expect(setCookie.secure).toBe(true);
+	});
+
+	test("keeps compatible cookie attributes with the host prefix", async () => {
+		let strategy = new OAuth2Strategy<User>(
+			{
+				...options,
+				cookie: {
+					name: "oauth2",
+					maxAge: 120,
+					sameSite: "lax",
+					path: "/auth",
+				},
+			},
+			verify,
+		);
+
+		let response = await catchResponse(
+			strategy.authenticate(new Request("https://remix.auth/login")),
+		);
+
+		let setCookie = new SetCookie(response.headers.get("set-cookie") ?? "");
+
+		expect(setCookie.name).toMatch(/^__Host-oauth2:/);
+		expect(setCookie.maxAge).toBe(120);
+		expect(setCookie.sameSite).toBe("Lax");
+		expect(setCookie.path).toBe("/");
+		expect(setCookie.secure).toBe(true);
+		expect(setCookie.domain).toBeUndefined();
+	});
+
+	test("omits the host prefix when secure is disabled", async () => {
+		let strategy = new OAuth2Strategy<User>(
+			{ ...options, cookie: { name: "oauth2", secure: false } },
+			verify,
+		);
+
+		let response = await catchResponse(
+			strategy.authenticate(new Request("https://remix.auth/login")),
+		);
+
+		let setCookie = new SetCookie(response.headers.get("set-cookie") ?? "");
+
+		expect(setCookie.name).toMatch(
+			/^oauth2:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+		);
+		expect(setCookie.secure).toBeUndefined();
+		expect(setCookie.domain).toBeUndefined();
+	});
+
+	test("omits the host prefix when a domain is set", async () => {
+		let strategy = new OAuth2Strategy<User>(
+			{ ...options, cookie: { name: "oauth2", domain: "example.com" } },
+			verify,
+		);
+
+		let response = await catchResponse(
+			strategy.authenticate(new Request("https://remix.auth/login")),
+		);
+
+		let setCookie = new SetCookie(response.headers.get("set-cookie") ?? "");
+
+		expect(setCookie.name).toMatch(/^oauth2:[0-9a-f-]{36}$/);
+		expect(setCookie.domain).toBe("example.com");
+		expect(setCookie.secure).toBe(true);
+		expect(setCookie.name?.startsWith("__Host-")).toBe(false);
+	});
+
+	test("does not accept a cookie that only shares the state cookie prefix", async () => {
+		let verify = mock().mockResolvedValue({ id: "attacker" });
+		let strategy = new OAuth2Strategy<User>(options, verify);
+
+		let planted = new StateStore();
+		planted.set("planted-state" as State, "planted-verifier" as CodeVerifier);
+
+		let cookie = new Cookie();
+		cookie.set("oauth2", planted.toString());
+		cookie.set(`oauth2:${crypto.randomUUID()}`, planted.toString());
+		cookie.set("oauth2-planted", planted.toString());
+		cookie.set(`__Host-oauth2-${crypto.randomUUID()}`, planted.toString());
+		cookie.set(`__host-oauth2:${crypto.randomUUID()}`, planted.toString());
+
+		let request = new Request(
+			"https://example.com/callback?state=planted-state&code=random-code",
+			{ headers: { cookie: cookie.toString() } },
+		);
+
+		await expect(strategy.authenticate(request)).rejects.toThrow(
+			new ReferenceError("Missing state on cookie."),
+		);
+		expect(verify).not.toHaveBeenCalled();
+	});
+
+	test("ignores an extra prefixed cookie alongside the state cookie", async () => {
+		let verify = mock().mockResolvedValue({ id: "user" });
+		let strategy = new OAuth2Strategy<User>(options, verify);
+
+		let response = await catchResponse(
+			strategy.authenticate(new Request("https://remix.auth/login")),
+		);
+		let setCookie = new SetCookie(response.headers.get("set-cookie") ?? "");
+		let state = new URLSearchParams(setCookie.value).get("state");
+
+		let planted = new StateStore();
+		planted.set("planted-state" as State, "planted-verifier" as CodeVerifier);
+
+		let cookie = new Cookie();
+		cookie.set(setCookie.name as string, setCookie.value as string);
+		cookie.set("oauth2", planted.toString());
+		cookie.set(`oauth2:${crypto.randomUUID()}`, planted.toString());
+		cookie.set("oauth2-planted", planted.toString());
+
+		let headers = { cookie: cookie.toString() };
+
+		await expect(
+			strategy.authenticate(
+				new Request(
+					"https://example.com/callback?state=planted-state&code=random-code",
+					{ headers },
+				),
+			),
+		).rejects.toThrow(
+			new RangeError("State in URL doesn't match state in cookie."),
+		);
+
+		await expect(
+			strategy.authenticate(
+				new Request(
+					`https://example.com/callback?state=${state}&code=random-code`,
+					{ headers },
+				),
+			),
+		).resolves.toEqual({ id: "user" });
+		expect(verify).toHaveBeenCalledTimes(1);
+	});
+
+	test("still requires the full cookie name when secure is disabled", async () => {
+		let verify = mock().mockResolvedValue({ id: "user" });
+		let strategy = new OAuth2Strategy<User>(
+			{ ...options, cookie: { name: "oauth2", secure: false } },
+			verify,
+		);
+
+		let store = new StateStore();
+		store.set("random-state" as State, "random-code-verifier" as CodeVerifier);
+
+		let ignored = new Cookie();
+		ignored.set("oauth2", store.toString());
+		ignored.set("oauth2-planted", store.toString());
+		ignored.set(`__Host-oauth2:${crypto.randomUUID()}`, store.toString());
+
+		await expect(
+			strategy.authenticate(
+				new Request(
+					"https://example.com/callback?state=random-state&code=random-code",
+					{ headers: { cookie: ignored.toString() } },
+				),
+			),
+		).rejects.toThrow(new ReferenceError("Missing state on cookie."));
+
+		let accepted = new Cookie();
+		accepted.set(`oauth2:${crypto.randomUUID()}`, store.toString());
+
+		await expect(
+			strategy.authenticate(
+				new Request(
+					"https://example.com/callback?state=random-state&code=random-code",
+					{ headers: { cookie: accepted.toString() } },
+				),
+			),
+		).resolves.toEqual({ id: "user" });
 	});
 
 	test("combines multiple OIDC parameters", async () => {
