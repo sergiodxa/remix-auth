@@ -604,6 +604,31 @@ describe(OAuth2Strategy.name, () => {
 		expect(setCookie.domain).toBeUndefined();
 	});
 
+	test("keeps an explicit host prefix when secure or domain is set", async () => {
+		let strategy = new OAuth2Strategy<User>(
+			{
+				...options,
+				cookie: {
+					name: "__Host-oauth2",
+					secure: false,
+					domain: "example.com",
+				},
+			},
+			verify,
+		);
+
+		let response = await catchResponse(
+			strategy.authenticate(new Request("https://remix.auth/login")),
+		);
+
+		let setCookie = new SetCookie(response.headers.get("set-cookie") ?? "");
+
+		expect(setCookie.name).toMatch(/^__Host-oauth2:[0-9a-f-]{36}$/);
+		expect(setCookie.secure).toBe(true);
+		expect(setCookie.path).toBe("/");
+		expect(setCookie.domain).toBeUndefined();
+	});
+
 	test("omits the host prefix when a domain is set", async () => {
 		let strategy = new OAuth2Strategy<User>(
 			{ ...options, cookie: { name: "oauth2", domain: "example.com" } },

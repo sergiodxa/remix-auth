@@ -417,6 +417,11 @@ export namespace OAuth2Strategy {
 		 * prefix, because a `__Host-` cookie cannot include a Domain attribute.
 		 * When the prefix is used, `Path` is `/` and `Domain` is omitted.
 		 *
+		 * Those opt-outs apply only when `name` does not already start with
+		 * `__Host-`. A name that already has that prefix stays host-only:
+		 * `Secure` stays on and `Domain` is removed. Drop the prefix from
+		 * `name` when you set `secure: false` or `domain`.
+		 *
 		 * @default "oauth2"
 		 */
 		cookie?: string | (Omit<SetCookieInit, "value"> & { name: string });

@@ -133,9 +133,9 @@ export class StateStore {
 	 * Serialize the current state into a `Set-Cookie` header.
 	 *
 	 * The cookie name is `<resolved-name>:<uuid>`. `resolved-name` is
-	 * `__Host-<cookieName>` unless `cookieName` already uses that prefix, a
-	 * `domain` is set, or `secure` is `false`. `__Host-` cookies are emitted
-	 * with `Secure`, `Path=/`, and no `Domain`.
+	 * `__Host-<cookieName>` unless a `domain` is set or `secure` is `false`.
+	 * A `cookieName` that already starts with `__Host-` is kept as-is, and the
+	 * cookie is still emitted with `Secure`, `Path=/`, and no `Domain`.
 	 */
 	toSetCookie(
 		cookieName = "oauth2",
@@ -202,7 +202,9 @@ export class StateStore {
 
 /**
  * `__Host-` cookies must be Secure, Path=/, and host-only (no Domain).
- * Skip the prefix when the caller sets a domain or turns Secure off.
+ * Skip adding the prefix when the caller sets a domain or turns Secure off.
+ * A name that already starts with `__Host-` is preserved, so those options
+ * do not remove the prefix.
  */
 function resolveStateCookieName(
 	cookieName: string,
