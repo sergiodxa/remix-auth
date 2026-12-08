@@ -108,6 +108,10 @@ export class FormStrategy<
 		if (request.bodyUsed) throw new BodyUsedError();
 		let form = await readForm(request.clone());
 		let data = await this.validate(form);
+		// CallbackOptions<Schema> is a conditional type (no `data` without a
+		// schema), which TypeScript can't resolve while Schema is generic, so
+		// this is the one place the shape is asserted. `validate` guarantees
+		// `data` is the schema's output, or undefined when there's no schema.
 		return await this.callback({
 			form,
 			request,
@@ -178,7 +182,8 @@ function formToObject(form: FormData) {
 	let object: Record<string, FormDataEntryValue | FormDataEntryValue[]> = {};
 	for (let key of new Set(form.keys())) {
 		let values = form.getAll(key);
-		object[key] = values.length === 1 ? values[0]! : values;
+		let [first, ...rest] = values;
+		object[key] = first !== undefined && rest.length === 0 ? first : values;
 	}
 	return object;
 }
