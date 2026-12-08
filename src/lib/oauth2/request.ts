@@ -11,13 +11,22 @@ import { OAuth2Tokens } from "./tokens.js";
 /**
  * Options for the HTTP requests the client sends to the provider.
  */
+/**
+ * The `fetch` signature remix-auth calls. `globalThis.fetch` fits it, and so
+ * does any wrapper around it.
+ */
+export type Fetch = (
+	input: RequestInfo | URL,
+	init?: RequestInit,
+) => Promise<Response>;
+
 export interface FetchOptions {
 	/**
 	 * The `fetch` implementation to use. Useful to add a proxy, client
 	 * certificates (mTLS), logging, or to mock the provider in tests.
 	 * @default globalThis.fetch
 	 */
-	fetch?: typeof fetch;
+	fetch?: Fetch;
 	/**
 	 * Abort a request to the provider after this many milliseconds.
 	 * @default undefined (no timeout)
@@ -77,7 +86,7 @@ export function createTimeoutSignal(timeout?: number) {
 
 export async function sendTokenRequest(
 	request: Request,
-	fetch: typeof globalThis.fetch = globalThis.fetch,
+	fetch: Fetch = globalThis.fetch,
 ): Promise<OAuth2Tokens> {
 	return new OAuth2Tokens(
 		await sendJSONRequest(request, fetch, "access_token"),
@@ -94,7 +103,7 @@ export async function sendTokenRequest(
  */
 export async function sendJSONRequest(
 	request: Request,
-	fetch: typeof globalThis.fetch = globalThis.fetch,
+	fetch: Fetch = globalThis.fetch,
 	successField?: string,
 ): Promise<object> {
 	let response = await iife(async () => {
@@ -156,7 +165,7 @@ export async function sendJSONRequest(
 
 export async function sendTokenRevocationRequest(
 	request: Request,
-	fetch: typeof globalThis.fetch = globalThis.fetch,
+	fetch: Fetch = globalThis.fetch,
 ): Promise<void> {
 	let response = await iife(async () => {
 		try {

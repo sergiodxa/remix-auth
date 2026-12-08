@@ -14,13 +14,6 @@ export interface DPoPOptions {
 	alg: string;
 }
 
-/** The members of each key type used in the RFC 7638 thumbprint. */
-const THUMBPRINT_MEMBERS: Record<string, string[]> = {
-	EC: ["crv", "kty", "x", "y"],
-	RSA: ["e", "kty", "n"],
-	OKP: ["crv", "kty", "x"],
-};
-
 export class DPoP {
 	private publicJWK: Promise<JsonWebKey> | undefined;
 	private nonces = new Map<string, string>();
@@ -92,11 +85,9 @@ export class DPoP {
 	 * to bind the authorization code to this key.
 	 */
 	async thumbprint(): Promise<string> {
-		let jwk = (await this.jwk()) as Record<string, unknown>;
-		let members = THUMBPRINT_MEMBERS[jwk.kty as string] ?? [];
-		let canonical = JSON.stringify(
-			Object.fromEntries(members.map((name) => [name, jwk[name]])),
-		);
+		// The public JWK holds only the required members, in lexicographic
+		// order, which is the RFC 7638 canonical form.
+		let canonical = JSON.stringify(await this.jwk());
 		let digest = await crypto.subtle.digest(
 			"SHA-256",
 			new TextEncoder().encode(canonical),
@@ -107,12 +98,25 @@ export class DPoP {
 	private jwk(): Promise<JsonWebKey> {
 		this.publicJWK ??= crypto.subtle
 			.exportKey("jwk", this.options.keyPair.publicKey)
-			.then((jwk) => {
-				let members = THUMBPRINT_MEMBERS[jwk.kty ?? ""] ?? [];
-				return Object.fromEntries(
-					members.map((name) => [name, jwk[name as keyof JsonWebKey]]),
-				) as JsonWebKey;
-			});
+			.then(requiredMembers);
 		return this.publicJWK;
+	}
+}
+
+/**
+ * Keep only the members RFC 7638 section 3.2 requires for each key type, in
+ * lexicographic order, so the key is safe to put in a proof header and its
+ * JSON is the canonical form the thumbprint hashes.
+ */
+function requiredMembers(jwk: JsonWebKey): JsonWebKey {
+	switch (jwk.kty) {
+		case "EC":
+			return { crv: jwk.crv, kty: jwk.kty, x: jwk.x, y: jwk.y };
+		case "RSA":
+			return { e: jwk.e, kty: jwk.kty, n: jwk.n };
+		case "OKP":
+			return { crv: jwk.crv, kty: jwk.kty, x: jwk.x };
+		default:
+			throw new Error(`DPoP doesn't support ${jwk.kty} keys.`);
 	}
 }

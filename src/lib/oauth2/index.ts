@@ -19,6 +19,7 @@ export {
 	type TokenTypeHint,
 } from "./client.js";
 export {
+	type Fetch,
 	type FetchOptions,
 	OAuth2FetchError,
 	OAuth2RequestError,

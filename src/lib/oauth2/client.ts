@@ -6,6 +6,7 @@
  */
 
 import {
+	type Fetch,
 	type FetchOptions,
 	createOAuth2Request,
 	encodeBasicCredentials,
@@ -149,17 +150,17 @@ export class OAuth2Client {
 		this.options = options;
 	}
 
-	private get fetch(): typeof fetch {
+	private get fetch(): Fetch {
 		let fetch = this.options.fetch ?? globalThis.fetch;
 		let dpop = this.options.dpop;
 		if (!dpop) return fetch;
 		// Remember the DPoP nonces servers send back.
-		return (async (input: RequestInfo | URL, init?: RequestInit) => {
+		return async (input, init) => {
 			let response = await fetch(input, init);
 			let url = input instanceof Request ? input.url : input;
 			dpop.observe(url, response);
 			return response;
-		}) as typeof fetch;
+		};
 	}
 
 	createAuthorizationURL(

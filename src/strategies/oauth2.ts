@@ -7,6 +7,7 @@ import type { SetCookieInit } from "@remix-run/headers";
 import { arrayify } from "../lib/arrayify.js";
 import {
 	CodeChallengeMethod,
+	type Fetch,
 	type FetchOptions,
 	OAuth2Client,
 	OAuth2FetchError,
@@ -60,6 +61,7 @@ export type {
 	DPoPOptions,
 	SigningKey,
 	UserInfo,
+	Fetch,
 	FetchOptions,
 	IDTokenClaims,
 	OAuth2Tokens,
@@ -625,11 +627,11 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 				);
 			}
 			return await fetchUserInfo(endpoint.toString(), accessToken, {
-				fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+				fetch: async (input, init) => {
 					let response = await fetch(input, init);
 					nonceChanged = dpop?.observe(endpoint.toString(), response) ?? false;
 					return response;
-				}) as typeof fetch,
+				},
 				timeout: this.options.timeout,
 				tokenType,
 				headers,
