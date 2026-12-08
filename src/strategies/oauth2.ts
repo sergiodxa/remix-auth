@@ -636,15 +636,16 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			});
 		};
 
-		let userInfo: UserInfo;
-		try {
-			userInfo = await send();
-		} catch (error) {
-			// A resource server asks for a DPoP nonce with a 401 and DPoP-Nonce.
-			if (!(error instanceof UnexpectedResponseError)) throw error;
-			if (error.status !== 401 || !nonceChanged) throw error;
-			userInfo = await send();
-		}
+		let userInfo = await iife(async () => {
+			try {
+				return await send();
+			} catch (error) {
+				// A resource server asks for a DPoP nonce with a 401 and DPoP-Nonce.
+				if (!(error instanceof UnexpectedResponseError)) throw error;
+				if (error.status !== 401 || !nonceChanged) throw error;
+				return await send();
+			}
+		});
 
 		if (
 			options.expectedSubject !== undefined &&
