@@ -299,14 +299,15 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 	 * ID tokens received from the token endpoint over TLS.
 	 */
 	protected async verifyIDTokenSignature(idToken: string) {
-		let jwt: ReturnType<typeof decodeJWT>;
-		try {
-			jwt = decodeJWT(idToken);
-		} catch (error) {
-			throw new IDTokenValidationError("The ID token can't be decoded.", {
-				cause: error,
-			});
-		}
+		let jwt = iife(() => {
+			try {
+				return decodeJWT(idToken);
+			} catch (error) {
+				throw new IDTokenValidationError("The ID token can't be decoded.", {
+					cause: error,
+				});
+			}
+		});
 
 		let alg = jwt.header.alg;
 		if (typeof alg !== "string" || alg === "none") {
@@ -320,31 +321,35 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			);
 		}
 
-		let key: CryptoKey;
-		try {
-			if (alg.startsWith("HS")) {
-				if (this.options.clientSecret === null) {
-					throw new IDTokenValidationError(
-						`The ID token is signed with ${alg}, but there's no client secret to verify it.`,
-					);
+		// Without a JWK Set an asymmetric signature can't be checked, which OIDC
+		// allows for ID tokens received from the token endpoint over TLS.
+		let jwksURI = this.options.jwksURI;
+		if (!alg.startsWith("HS") && !jwksURI) return;
+
+		let key = await iife(async () => {
+			try {
+				if (alg.startsWith("HS")) {
+					if (this.options.clientSecret === null) {
+						throw new IDTokenValidationError(
+							`The ID token is signed with ${alg}, but there's no client secret to verify it.`,
+						);
+					}
+					return await importHMACSecret(this.options.clientSecret, alg);
 				}
-				key = await importHMACSecret(this.options.clientSecret, alg);
-			} else {
-				if (!this.options.jwksURI) return;
-				this.jwks ??= new RemoteJWKSet(this.options.jwksURI.toString(), {
+				this.jwks ??= new RemoteJWKSet(jwksURI!.toString(), {
 					fetch: this.options.fetch,
 					timeout: this.options.timeout,
 				});
-				key = await this.jwks.getKey(jwt.header);
+				return await this.jwks.getKey(jwt.header);
+			} catch (error) {
+				if (error instanceof IDTokenValidationError) throw error;
+				if (error instanceof JWKSError) throw error;
+				throw new IDTokenValidationError(
+					"The ID token signing key can't be used.",
+					{ cause: error },
+				);
 			}
-		} catch (error) {
-			if (error instanceof IDTokenValidationError) throw error;
-			if (error instanceof JWKSError) throw error;
-			throw new IDTokenValidationError(
-				"The ID token signing key can't be used.",
-				{ cause: error },
-			);
-		}
+		});
 
 		if (!(await verifyJWTSignature(jwt, key))) {
 			throw new IDTokenValidationError("The ID token signature is invalid.");
