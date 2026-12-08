@@ -644,15 +644,39 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 	) {
 		let metadata = await fetchMetadata(uri, options);
 
+		let tokenEndpointAuthMethod =
+			options.tokenEndpointAuthMethod ??
+			pickTokenEndpointAuthMethod(
+				metadata.token_endpoint_auth_methods_supported,
+				options.clientAssertionKey !== undefined,
+			);
+
+		// RFC 8705: with a TLS client certificate, use the mTLS endpoint
+		// aliases when the provider has them.
+		let mtls =
+			tokenEndpointAuthMethod === "tls_client_auth" ||
+			tokenEndpointAuthMethod === "self_signed_tls_client_auth";
+		let alias = (name: string, fallback: string | undefined) =>
+			(mtls ? metadata.mtls_endpoint_aliases?.[name] : undefined) ?? fallback;
+
 		return new this(
 			{
 				authorizationEndpoint: metadata.authorization_endpoint,
-				tokenEndpoint: metadata.token_endpoint,
-				tokenRevocationEndpoint: metadata.revocation_endpoint,
+				tokenEndpoint: alias("token_endpoint", metadata.token_endpoint)!,
+				tokenRevocationEndpoint: alias(
+					"revocation_endpoint",
+					metadata.revocation_endpoint,
+				),
 				jwksURI: metadata.jwks_uri,
-				userInfoEndpoint: metadata.userinfo_endpoint,
+				userInfoEndpoint: alias(
+					"userinfo_endpoint",
+					metadata.userinfo_endpoint,
+				),
 				endSessionEndpoint: metadata.end_session_endpoint,
-				introspectionEndpoint: metadata.introspection_endpoint,
+				introspectionEndpoint: alias(
+					"introspection_endpoint",
+					metadata.introspection_endpoint,
+				),
 				// Always default to S256, even when the provider only lists plain:
 				// downgrading silently would weaken PKCE. Pass codeChallengeMethod
 				// to opt into plain for such a provider.
@@ -660,10 +684,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 				issuer: metadata.issuer,
 				requireIssuerParameter:
 					metadata.authorization_response_iss_parameter_supported,
-				tokenEndpointAuthMethod: pickTokenEndpointAuthMethod(
-					metadata.token_endpoint_auth_methods_supported,
-					options.clientAssertionKey !== undefined,
-				),
+				tokenEndpointAuthMethod,
 				...options,
 			},
 			callback,
@@ -818,6 +839,9 @@ export namespace OAuth2Strategy {
 		 * - `private_key_jwt`: send a short-lived JWT signed with
 		 *   `clientAssertionKey` as `client_assertion` (RFC 7523). Set
 		 *   `clientSecret` to `null`; the provider knows your public key.
+		 * - `tls_client_auth` and `self_signed_tls_client_auth`: authenticate
+		 *   with a TLS client certificate (RFC 8705). Pass a `fetch` that
+		 *   presents the certificate; only `client_id` is sent in the body.
 		 *
 		 * When `clientSecret` is `null`, only `client_id` is sent in the body,
 		 * whatever this option says.

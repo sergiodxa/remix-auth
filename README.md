@@ -494,6 +494,31 @@ new OAuth2Strategy(
 
 With `discover`, passing `clientAssertionKey` is enough: `private_key_jwt` is picked when the provider supports it.
 
+### Authenticate with a TLS client certificate (mTLS)
+
+For `tls_client_auth` and `self_signed_tls_client_auth` (RFC 8705), the client is authenticated by the TLS client certificate, and only `client_id` is sent in the body. Fetch can't be given a certificate in a portable way, so pass a `fetch` that presents it. For example, with Node.js and `undici`:
+
+```ts
+import { Agent, fetch } from "undici";
+
+let dispatcher = new Agent({
+	connect: { cert: process.env.CLIENT_CERT, key: process.env.CLIENT_KEY },
+});
+
+await OAuth2Strategy.discover(
+	"https://idp.example.com",
+	{
+		...options,
+		clientSecret: null,
+		tokenEndpointAuthMethod: "tls_client_auth",
+		fetch: (input, init) => fetch(input, { ...init, dispatcher }),
+	},
+	verify,
+);
+```
+
+`discover` uses the provider's `mtls_endpoint_aliases` for the token, revocation, introspection and UserInfo endpoints when one of these methods is set.
+
 ### Create a strategy
 
 All strategies extend the `Strategy` abstract class exported by Remix Auth. You can create your own strategies by extending this class and implementing the `authenticate` method.
