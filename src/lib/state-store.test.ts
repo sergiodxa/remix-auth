@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { Cookie } from "@remix-run/headers";
-import { StateStore, type CodeVerifier, type State } from "./state-store.js";
+import {
+	StateStore,
+	type CodeVerifier,
+	type State,
+	isCodeVerifier,
+	isState,
+} from "./state-store.js";
 
 const UUID = "11111111-1111-4111-8111-111111111111";
 
@@ -18,7 +24,10 @@ function requestWith(cookie: Cookie) {
 
 describe(StateStore.name, () => {
 	test("emits a host-only cookie by default", () => {
-		let header = storeWith("state", "verifier").toSetCookie();
+		let header = storeWith(
+			"state",
+			"verifier-0123456789abcdefghijklmnopqrstuvwxyz",
+		).toSetCookie();
 
 		expect(header.name).toMatch(
 			/^__Host-oauth2:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
@@ -33,7 +42,10 @@ describe(StateStore.name, () => {
 	});
 
 	test("does not prefix a name that already uses __Host-", () => {
-		let header = storeWith("state", "verifier").toSetCookie("__Host-custom", {
+		let header = storeWith(
+			"state",
+			"verifier-0123456789abcdefghijklmnopqrstuvwxyz",
+		).toSetCookie("__Host-custom", {
 			domain: "example.com",
 			secure: false,
 			path: "/auth",
@@ -46,7 +58,10 @@ describe(StateStore.name, () => {
 	});
 
 	test("skips the host prefix when secure is disabled", () => {
-		let header = storeWith("state", "verifier").toSetCookie("oauth2", {
+		let header = storeWith(
+			"state",
+			"verifier-0123456789abcdefghijklmnopqrstuvwxyz",
+		).toSetCookie("oauth2", {
 			secure: false,
 		});
 
@@ -56,7 +71,10 @@ describe(StateStore.name, () => {
 	});
 
 	test("skips the host prefix when a domain is set", () => {
-		let header = storeWith("state", "verifier").toSetCookie("oauth2", {
+		let header = storeWith(
+			"state",
+			"verifier-0123456789abcdefghijklmnopqrstuvwxyz",
+		).toSetCookie("oauth2", {
 			domain: "example.com",
 		});
 
@@ -66,7 +84,10 @@ describe(StateStore.name, () => {
 	});
 
 	test("reads only an exact host cookie name by default", () => {
-		let value = storeWith("kept", "verifier").toString();
+		let value = storeWith(
+			"kept",
+			"verifier-0123456789abcdefghijklmnopqrstuvwxyz",
+		).toString();
 		let other = storeWith("dropped", "nope").toString();
 		let cookie = new Cookie();
 		cookie.set(`__Host-oauth2:${UUID}`, value);
@@ -80,28 +101,43 @@ describe(StateStore.name, () => {
 
 		let loaded = StateStore.fromRequest(requestWith(cookie));
 
-		expect(loaded.get("kept" as State)).toBe("verifier");
+		expect(loaded.get("kept" as State)).toBe(
+			"verifier-0123456789abcdefghijklmnopqrstuvwxyz",
+		);
 		expect(loaded.has("dropped" as State)).toBe(false);
 	});
 
 	test("reads every matching cookie", () => {
-		let first = storeWith("one", "v1").toSetCookie();
-		let second = storeWith("two", "v2").toSetCookie();
+		let first = storeWith(
+			"one",
+			"v1-0123456789abcdefghijklmnopqrstuvwxyzABCDEF",
+		).toSetCookie();
+		let second = storeWith(
+			"two",
+			"v2-0123456789abcdefghijklmnopqrstuvwxyzABCDEF",
+		).toSetCookie();
 		let cookie = new Cookie();
 		cookie.set(first.name as string, first.value as string);
 		cookie.set(second.name as string, second.value as string);
 
 		let loaded = StateStore.fromRequest(requestWith(cookie));
 
-		expect(loaded.get("one" as State)).toBe("v1");
-		expect(loaded.get("two" as State)).toBe("v2");
+		expect(loaded.get("one" as State)).toBe(
+			"v1-0123456789abcdefghijklmnopqrstuvwxyzABCDEF",
+		);
+		expect(loaded.get("two" as State)).toBe(
+			"v2-0123456789abcdefghijklmnopqrstuvwxyzABCDEF",
+		);
 	});
 
 	test("matches a custom name literally", () => {
 		let cookie = new Cookie();
 		cookie.set(
 			`__Host-auth.session:${UUID}`,
-			storeWith("kept", "verifier").toString(),
+			storeWith(
+				"kept",
+				"verifier-0123456789abcdefghijklmnopqrstuvwxyz",
+			).toString(),
 		);
 		cookie.set(
 			`__Host-authXsession:${UUID}`,
@@ -110,13 +146,21 @@ describe(StateStore.name, () => {
 
 		let loaded = StateStore.fromRequest(requestWith(cookie), "auth.session");
 
-		expect(loaded.get("kept" as State)).toBe("verifier");
+		expect(loaded.get("kept" as State)).toBe(
+			"verifier-0123456789abcdefghijklmnopqrstuvwxyz",
+		);
 		expect(loaded.has("dropped" as State)).toBe(false);
 	});
 
 	test("with secure disabled, reads the unprefixed uuid name only", () => {
 		let cookie = new Cookie();
-		cookie.set(`oauth2:${UUID}`, storeWith("kept", "verifier").toString());
+		cookie.set(
+			`oauth2:${UUID}`,
+			storeWith(
+				"kept",
+				"verifier-0123456789abcdefghijklmnopqrstuvwxyz",
+			).toString(),
+		);
 		cookie.set("oauth2", storeWith("bare", "nope").toString());
 		cookie.set("oauth2-planted", storeWith("prefix", "nope").toString());
 		cookie.set(`__Host-oauth2:${UUID}`, storeWith("host", "nope").toString());
@@ -125,15 +169,45 @@ describe(StateStore.name, () => {
 			secure: false,
 		});
 
-		expect(loaded.get("kept" as State)).toBe("verifier");
+		expect(loaded.get("kept" as State)).toBe(
+			"verifier-0123456789abcdefghijklmnopqrstuvwxyz",
+		);
 		expect(loaded.has("bare" as State)).toBe(false);
 		expect(loaded.has("prefix" as State)).toBe(false);
 		expect(loaded.has("host" as State)).toBe(false);
 	});
 
 	test("has() with an empty string does not match any state", () => {
-		let store = storeWith("state", "verifier");
+		let store = storeWith(
+			"state",
+			"verifier-0123456789abcdefghijklmnopqrstuvwxyz",
+		);
 		expect(store.has("" as State)).toBe(false);
 		expect(store.has()).toBe(true);
+	});
+});
+
+describe("brand guards", () => {
+	test("isState accepts visible ASCII and rejects empty or control characters", () => {
+		expect(isState("abc-123_~.")).toBe(true);
+		expect(isState("")).toBe(false);
+		expect(isState("a\nb")).toBe(false);
+		expect(isState("é")).toBe(false);
+	});
+
+	test("isCodeVerifier follows RFC 7636", () => {
+		expect(isCodeVerifier("a".repeat(43))).toBe(true);
+		expect(isCodeVerifier("a".repeat(128))).toBe(true);
+		expect(isCodeVerifier("a".repeat(42))).toBe(false);
+		expect(isCodeVerifier("a".repeat(129))).toBe(false);
+		expect(isCodeVerifier(`${"a".repeat(42)}+`)).toBe(false);
+	});
+
+	test("the store skips cookie entries that aren't a state and code verifier", () => {
+		let store = new StateStore(
+			new URLSearchParams({ kept: "v".repeat(43), short: "too-short" }),
+		);
+		expect(store.has("kept" as State)).toBe(true);
+		expect(store.has("short" as State)).toBe(false);
 	});
 });

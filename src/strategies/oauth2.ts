@@ -2,11 +2,7 @@ import { ObjectParser } from "@edgefirst-dev/data/parser";
 import type { Jsonify } from "type-fest";
 import { Strategy } from "../strategy.js";
 import { createRedirectResponse as redirect } from "@remix-run/response/redirect";
-import {
-	StateStore,
-	type CodeVerifier,
-	type State,
-} from "../lib/state-store.js";
+import { StateStore, isCodeVerifier, isState } from "../lib/state-store.js";
 import type { SetCookieInit } from "@remix-run/headers";
 import { arrayify } from "../lib/arrayify.js";
 import {
@@ -163,7 +159,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 				this.cookieName,
 				this.cookieOptions,
 			);
-			store.set(state as State, codeVerifier as CodeVerifier);
+			store.set(state, codeVerifier);
 
 			throw redirect(url.toString(), {
 				headers: {
@@ -184,7 +180,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			throw new ReferenceError("Missing state on cookie.");
 		}
 
-		if (!store.has(stateFromURL as State)) {
+		if (!isState(stateFromURL) || !store.has(stateFromURL)) {
 			throw new RangeError("State in URL doesn't match state in cookie.");
 		}
 
@@ -200,7 +196,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 
 		if (!code) throw new ReferenceError("Missing code in the URL");
 
-		let codeVerifier = store.get(stateFromURL as State);
+		let codeVerifier = store.get(stateFromURL);
 
 		if (!codeVerifier) {
 			throw new ReferenceError("Missing code verifier on cookie.");
@@ -214,6 +210,9 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 	protected async createAuthorizationURL(scopes?: string | string[]) {
 		let state = generateState();
 		let codeVerifier = generateCodeVerifier();
+		if (!isState(state) || !isCodeVerifier(codeVerifier)) {
+			throw new Error("Failed to generate a state and code verifier.");
+		}
 
 		let url = await this.client.createAuthorizationURLWithPKCE(
 			this.options.authorizationEndpoint.toString(),
