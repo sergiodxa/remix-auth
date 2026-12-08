@@ -570,6 +570,45 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 	}
 
 	/**
+	 * Get an access token for your application itself, not for a user, with
+	 * the client credentials grant (RFC 6749 section 4.4). Useful to call
+	 * APIs machine-to-machine.
+	 *
+	 * @param options.scopes The scopes to request, defaults to the configured
+	 * scopes
+	 * @param options.resource The resource indicators (RFC 8707), defaults to
+	 * the configured `resource`
+	 * @param options.audience The API to get a token for, for providers that
+	 * use an `audience` parameter (e.g. Auth0), defaults to the configured
+	 * `audience`
+	 * @example
+	 * ```ts
+	 * let tokens = await strategy.clientCredentials({ scopes: ["read:reports"] });
+	 * let response = await fetch(url, {
+	 *   headers: { Authorization: `Bearer ${tokens.accessToken()}` },
+	 * });
+	 * ```
+	 */
+	public clientCredentials(
+		options: Pick<
+			OAuth2Strategy.AuthenticateOptions,
+			"scopes" | "resource" | "audience"
+		> = {},
+	) {
+		let params = resourceParams(options.resource ?? this.options.resource);
+		for (let audience of arrayify(
+			options.audience ?? this.options.audience ?? [],
+		)) {
+			if (audience.length > 0) params.append("audience", audience);
+		}
+		return this.client.clientCredentialsGrant(
+			this.options.tokenEndpoint.toString(),
+			arrayify(options.scopes ?? this.options.scopes ?? []),
+			params,
+		);
+	}
+
+	/**
 	 * Uses the token revocation endpoint of the identity provider to revoke the
 	 * access token and make it invalid.
 	 *

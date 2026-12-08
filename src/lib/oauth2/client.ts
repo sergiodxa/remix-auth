@@ -246,6 +246,22 @@ export class OAuth2Client {
 		);
 	}
 
+	/**
+	 * Get a token for the client itself (RFC 6749 section 4.4).
+	 */
+	async clientCredentialsGrant(
+		tokenEndpoint: string,
+		scopes: string[],
+		extraParams?: URLSearchParams,
+	): Promise<OAuth2Tokens> {
+		let body = new URLSearchParams(extraParams);
+		body.set("grant_type", "client_credentials");
+		if (scopes.length > 0) body.set("scope", scopes.join(" "));
+		return new OAuth2Tokens(
+			await this.sendTokenEndpointRequest(tokenEndpoint, body, "access_token"),
+		);
+	}
+
 	async revokeToken(
 		tokenRevocationEndpoint: string,
 		token: string,

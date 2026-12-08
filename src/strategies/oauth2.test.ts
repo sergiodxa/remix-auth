@@ -1147,6 +1147,34 @@ describe(OAuth2Strategy.name, () => {
 		});
 	});
 
+	test("gets a token with the client credentials grant", async () => {
+		let body: URLSearchParams | undefined;
+		let authorization: string | null = null;
+		server.use(
+			http.post(options.tokenEndpoint, async ({ request }) => {
+				authorization = request.headers.get("Authorization");
+				body = new URLSearchParams(await request.text());
+				return HttpResponse.json({ access_token: "m2m", token_type: "Bearer" });
+			}),
+		);
+
+		let strategy = new OAuth2Strategy(options, verify);
+		let tokens = await strategy.clientCredentials({
+			scopes: ["read:reports"],
+			audience: "https://api.example.com",
+			resource: "https://api.example.com",
+		});
+
+		expect(tokens.accessToken()).toBe("m2m");
+		expect(authorization).toStartWith("Basic ");
+		expect(Object.fromEntries(body!)).toEqual({
+			grant_type: "client_credentials",
+			scope: "read:reports",
+			audience: "https://api.example.com",
+			resource: "https://api.example.com",
+		});
+	});
+
 	test("calls verify with the tokens and request", async () => {
 		let strategy = new OAuth2Strategy<User>(options, verify);
 
