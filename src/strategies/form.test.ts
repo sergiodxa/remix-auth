@@ -277,4 +277,30 @@ describe(FormStrategy.name, () => {
 			);
 		});
 	});
+
+	describe("cloneRequest", () => {
+		function submit() {
+			return new Request("https://example.com/login", {
+				method: "POST",
+				body: new URLSearchParams({ user: "a" }),
+			});
+		}
+
+		test("leaves the body readable by default", async () => {
+			let strategy = new FormStrategy(async ({ form }) => form.get("user"));
+			let request = submit();
+			await expect(strategy.authenticate(request)).resolves.toBe("a");
+			expect(request.bodyUsed).toBe(false);
+		});
+
+		test("reads the request itself when false", async () => {
+			let strategy = new FormStrategy(
+				{ cloneRequest: false },
+				async ({ form }) => form.get("user"),
+			);
+			let request = submit();
+			await expect(strategy.authenticate(request)).resolves.toBe("a");
+			expect(request.bodyUsed).toBe(true);
+		});
+	});
 });
