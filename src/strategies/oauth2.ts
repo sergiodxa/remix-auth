@@ -7,6 +7,7 @@ import type { SetCookieInit } from "@remix-run/headers";
 import { arrayify } from "../lib/arrayify.js";
 import {
 	CodeChallengeMethod,
+	type FetchOptions,
 	OAuth2Client,
 	OAuth2FetchError,
 	OAuth2RequestError,
@@ -14,6 +15,7 @@ import {
 	type TokenEndpointAuthMethod,
 	UnexpectedErrorResponseBodyError,
 	UnexpectedResponseError,
+	createTimeoutSignal,
 	generateCodeVerifier,
 	generateState,
 } from "../lib/oauth2/index.js";
@@ -31,7 +33,7 @@ export {
 	StateStore,
 };
 
-export type { OAuth2Tokens, TokenEndpointAuthMethod };
+export type { FetchOptions, OAuth2Tokens, TokenEndpointAuthMethod };
 
 /**
  * Valid prompt values for OIDC authentication requests.
@@ -65,6 +67,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			options.clientSecret,
 			options.redirectURI?.toString() ?? null,
 			options.tokenEndpointAuthMethod ?? "client_secret_basic",
+			{ fetch: options.fetch, timeout: options.timeout },
 		);
 	}
 
@@ -352,8 +355,10 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		}
 
 		// Fetch the metadata from the issuer and validate it
-		let response = await fetch(url, {
+		let fetchFn = options.fetch ?? fetch;
+		let response = await fetchFn(url, {
 			headers: { Accept: "application/json" },
+			signal: createTimeoutSignal(options.timeout),
 		});
 
 		// If the response is not OK, throw an error
@@ -402,10 +407,10 @@ export namespace OAuth2Strategy {
 		tokens: OAuth2Tokens;
 	}
 
-	export interface ConstructorOptions extends Pick<
-		AuthenticateOptions,
-		"scopes" | "audience" | "resource"
-	> {
+	export interface ConstructorOptions
+		extends
+			Pick<AuthenticateOptions, "scopes" | "audience" | "resource">,
+			FetchOptions {
 		/**
 		 * Name and attributes of the cookie that stores the OAuth state and PKCE
 		 * code verifier between the authorization redirect and the callback.

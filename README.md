@@ -334,6 +334,24 @@ new OAuth2Strategy(
 
 When `clientSecret` is `null` (a public client), only `client_id` is sent in the body, whatever this option says.
 
+### Customize the requests sent to the OAuth2 provider
+
+`OAuth2Strategy` (and `OAuth2Strategy.discover`) accept a `fetch` option to replace the `fetch` used for every request to the provider, and a `timeout` option, in milliseconds, after which a request is aborted with an `OAuth2FetchError`.
+
+```ts
+new OAuth2Strategy(
+	{
+		...options,
+		timeout: 5_000,
+		fetch: (input, init) => {
+			console.log("OAuth2 request", input);
+			return fetch(input, init);
+		},
+	},
+	verify,
+);
+```
+
 ### Create a strategy
 
 All strategies extend the `Strategy` abstract class exported by Remix Auth. You can create your own strategies by extending this class and implementing the `authenticate` method.
