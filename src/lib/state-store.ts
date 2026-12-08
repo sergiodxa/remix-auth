@@ -220,7 +220,7 @@ export class StateStore {
 			if (!value) continue;
 			for (let [key, item] of new URLSearchParams(value)) {
 				params.append(key, item);
-				if (key !== "state") cookieNames.set(key as State, name);
+				if (key !== "state" && isState(key)) cookieNames.set(key, name);
 			}
 		}
 

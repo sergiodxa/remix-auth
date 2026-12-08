@@ -211,10 +211,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 
 		// The state cookie is single-use, give the app a header to delete it.
 		let headers = new Headers();
-		let deleteCookie = store.toDeleteCookie(
-			stateFromURL as State,
-			this.cookieOptions,
-		);
+		let deleteCookie = store.toDeleteCookie(stateFromURL, this.cookieOptions);
 		if (deleteCookie) headers.append("Set-Cookie", deleteCookie.toString());
 
 		return await this.callback({ request, tokens, headers });
