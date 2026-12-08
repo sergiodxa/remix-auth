@@ -442,6 +442,23 @@ new OAuth2Strategy(
 );
 ```
 
+### Get the user's claims from the UserInfo endpoint
+
+Set `userInfoEndpoint` (`discover` sets it from `userinfo_endpoint`) and call `strategy.userInfo(accessToken)`. Pass the `sub` of the ID token as `expectedSubject`, so the response is checked to be about the same user.
+
+```ts
+let strategy = await OAuth2Strategy.discover(
+	"https://accounts.google.com",
+	{ ...options, scopes: ["openid", "email", "profile"] },
+	async ({ tokens }) => {
+		let { sub } = tokens.idTokenClaims();
+		return await strategy.userInfo(tokens.accessToken(), {
+			expectedSubject: sub,
+		});
+	},
+);
+```
+
 ### Create a strategy
 
 All strategies extend the `Strategy` abstract class exported by Remix Auth. You can create your own strategies by extending this class and implementing the `authenticate` method.

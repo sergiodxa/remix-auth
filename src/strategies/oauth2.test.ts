@@ -646,6 +646,61 @@ describe(OAuth2Strategy.name, () => {
 		});
 	});
 
+	describe("userInfo", () => {
+		let userInfoOptions = {
+			...options,
+			userInfoEndpoint: "https://example.app/userinfo",
+		};
+
+		test("fetches the claims with the access token", async () => {
+			server.use(
+				http.get("https://example.app/userinfo", ({ request }) => {
+					expect(request.headers.get("Authorization")).toBe("Bearer token");
+					return HttpResponse.json({ sub: "user", email: "u@example.com" });
+				}),
+			);
+
+			let strategy = new OAuth2Strategy(userInfoOptions, verify);
+			await expect(strategy.userInfo("token")).resolves.toEqual({
+				sub: "user",
+				email: "u@example.com",
+			});
+		});
+
+		test("rejects a response about another user", async () => {
+			server.use(
+				http.get("https://example.app/userinfo", () =>
+					HttpResponse.json({ sub: "someone-else" }),
+				),
+			);
+
+			let strategy = new OAuth2Strategy(userInfoOptions, verify);
+			await expect(
+				strategy.userInfo("token", { expectedSubject: "user" }),
+			).rejects.toThrow("The UserInfo sub doesn't match the expected subject.");
+		});
+
+		test("rejects a response without sub", async () => {
+			server.use(
+				http.get("https://example.app/userinfo", () =>
+					HttpResponse.json({ email: "u@example.com" }),
+				),
+			);
+
+			let strategy = new OAuth2Strategy(userInfoOptions, verify);
+			await expect(strategy.userInfo("token")).rejects.toThrow(
+				"The UserInfo response has no sub claim.",
+			);
+		});
+
+		test("throws when the endpoint is not set", async () => {
+			let strategy = new OAuth2Strategy(options, verify);
+			await expect(strategy.userInfo("token")).rejects.toThrow(
+				"UserInfo endpoint is not set.",
+			);
+		});
+	});
+
 	test("calls verify with the tokens and request", async () => {
 		let strategy = new OAuth2Strategy<User>(options, verify);
 

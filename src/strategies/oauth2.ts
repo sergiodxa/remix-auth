@@ -26,6 +26,9 @@ import {
 	importHMACSecret,
 	validateIDTokenClaims,
 	verifyJWTSignature,
+	fetchUserInfo,
+	type UserInfo,
+	UserInfoError,
 	generateCodeVerifier,
 	generateState,
 } from "../lib/oauth2/index.js";
@@ -33,6 +36,7 @@ import {
 type URLConstructor = ConstructorParameters<typeof URL>[0];
 
 export {
+	UserInfoError,
 	IDTokenValidationError,
 	JWKSError,
 	OAuth2DiscoveryError,
@@ -45,6 +49,7 @@ export {
 };
 
 export type {
+	UserInfo,
 	FetchOptions,
 	IDTokenClaims,
 	OAuth2Tokens,
@@ -468,6 +473,48 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 	}
 
 	/**
+	 * Get the claims about the user from the provider's UserInfo endpoint.
+	 *
+	 * Pass the `sub` claim of the ID token as `expectedSubject`: OIDC requires
+	 * checking that the UserInfo response is about the same user.
+	 *
+	 * @param accessToken The access token returned by the provider
+	 * @param options.expectedSubject The `sub` the response must have
+	 * @param options.tokenType The token type, defaults to `Bearer`
+	 * @example
+	 * ```ts
+	 * new OAuth2Strategy(options, async ({ tokens }) => {
+	 *   let { sub } = tokens.idTokenClaims();
+	 *   return await strategy.userInfo(tokens.accessToken(), { expectedSubject: sub });
+	 * });
+	 * ```
+	 */
+	public async userInfo(
+		accessToken: string,
+		options: { expectedSubject?: string; tokenType?: string } = {},
+	): Promise<UserInfo> {
+		let endpoint = this.options.userInfoEndpoint;
+		if (!endpoint) throw new Error("UserInfo endpoint is not set.");
+
+		let userInfo = await fetchUserInfo(endpoint.toString(), accessToken, {
+			fetch: this.options.fetch,
+			timeout: this.options.timeout,
+			tokenType: options.tokenType,
+		});
+
+		if (
+			options.expectedSubject !== undefined &&
+			userInfo.sub !== options.expectedSubject
+		) {
+			throw new UserInfoError(
+				"The UserInfo sub doesn't match the expected subject.",
+			);
+		}
+
+		return userInfo;
+	}
+
+	/**
 	 * Discover the OAuth2 issuer and create a new OAuth2Strategy instance from
 	 * the OIDC configuration that is returned.
 	 *
@@ -523,6 +570,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 				tokenEndpoint: metadata.token_endpoint,
 				tokenRevocationEndpoint: metadata.revocation_endpoint,
 				jwksURI: metadata.jwks_uri,
+				userInfoEndpoint: metadata.userinfo_endpoint,
 				// Always default to S256, even when the provider only lists plain:
 				// downgrading silently would weaken PKCE. Pass codeChallengeMethod
 				// to opt into plain for such a provider.
@@ -734,6 +782,12 @@ export namespace OAuth2Strategy {
 		 * HS512 with the client secret.
 		 */
 		idTokenSigningAlgorithms?: string[];
+
+		/**
+		 * The OIDC UserInfo endpoint, used by `userInfo()`. `discover` sets it
+		 * from the provider's `userinfo_endpoint`.
+		 */
+		userInfoEndpoint?: URLConstructor;
 	}
 
 	/**
