@@ -85,6 +85,17 @@ export async function sendTokenRequest(
 		if (typeof data !== "object" || data === null) {
 			throw new UnexpectedErrorResponseBodyError(response.status, data);
 		}
+		// Some providers (GitHub, for example) answer a failed token request with
+		// 200 and an OAuth error body. Report it as the error it is.
+		if ("error" in data && !("access_token" in data)) {
+			let error: OAuth2RequestError;
+			try {
+				error = createOAuth2RequestError(data);
+			} catch {
+				throw new UnexpectedErrorResponseBodyError(response.status, data);
+			}
+			throw error;
+		}
 		return new OAuth2Tokens(data);
 	}
 
