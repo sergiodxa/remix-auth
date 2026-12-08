@@ -1,4 +1,5 @@
 import { iife } from "@sdxc/iife";
+import { JWT } from "@sdxc/jwt";
 import type { Jsonify } from "type-fest";
 import { Strategy } from "../strategy.js";
 import { createRedirectResponse as redirect } from "@remix-run/response/redirect";
@@ -27,15 +28,15 @@ import {
 	OAuth2DiscoveryError,
 	fetchMetadata,
 	JWKSError,
-	RemoteJWKSet,
-	decodeJWT,
-	importHMACSecret,
-	importSigningKey,
-	signJWT,
+	type RemoteJWKSet,
+	createRemoteJWKSet,
+	isSignatureError,
+	toJWKSError,
+	isHMACAlgorithm,
+	isJWSAlgorithm,
 	DPoP,
 	type DPoPOptions,
 	validateIDTokenClaims,
-	verifyJWTSignature,
 	fetchUserInfo,
 	type UserInfo,
 	UserInfoError,
@@ -318,13 +319,13 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		);
 
 		if (tokens.hasIdToken()) {
-			await this.verifyIDTokenSignature(tokens.idToken());
 			validateIDTokenClaims(tokens.idToken(), {
 				clientId: this.options.clientId,
 				issuer: this.options.issuer,
 				nonce: store.getNonce(stateFromURL),
 				clockTolerance: this.options.clockTolerance ?? 30,
 			});
+			await this.verifyIDTokenSignature(tokens.idToken());
 		}
 
 		// The state cookie is single-use, give the app a header to delete it.
@@ -368,7 +369,10 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		url: URL,
 		signingKey: SigningKey,
 	): Promise<URL> {
-		let key = await importSigningKey(signingKey);
+		let { key, alg, kid } = signingKey;
+		if (!isJWSAlgorithm(alg)) {
+			throw new Error(`Unsupported JWS algorithm: ${alg}`);
+		}
 
 		let claims: Record<string, unknown> = {};
 		for (let [name, value] of url.searchParams) {
@@ -380,28 +384,24 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		}
 
 		let now = Math.floor(Date.now() / 1000);
-		let requestObject = await signJWT(
-			{
-				...claims,
-				iss: this.options.clientId,
-				aud:
-					this.options.issuer ??
-					new URL(this.options.authorizationEndpoint).origin,
-				client_id: this.options.clientId,
-				jti: crypto.randomUUID(),
-				iat: now,
-				nbf: now,
-				exp: now + 300,
+		let requestObject = await new JWT({
+			...claims,
+			iss: this.options.clientId,
+			aud:
+				this.options.issuer ??
+				new URL(this.options.authorizationEndpoint).origin,
+			client_id: this.options.clientId,
+			jti: crypto.randomUUID(),
+			iat: now,
+			nbf: now,
+			exp: now + 300,
+		}).signWith(key, {
+			alg,
+			header: {
+				typ: "oauth-authz-req+jwt",
+				...(kid === undefined ? {} : { kid }),
 			},
-			key,
-			signingKey.alg,
-			Object.fromEntries(
-				Object.entries({
-					typ: "oauth-authz-req+jwt",
-					kid: signingKey.kid,
-				}).filter(([, value]) => value !== undefined),
-			),
-		);
+		});
 
 		let requestURL = new URL(url);
 		requestURL.search = "";
@@ -414,7 +414,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		return requestURL;
 	}
 
-	private jwks: RemoteJWKSet | undefined;
+	private jwks: Promise<RemoteJWKSet> | undefined;
 
 	/**
 	 * Verify the signature of an ID token. HMAC (HS*) tokens are checked with
@@ -423,9 +423,9 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 	 * ID tokens received from the token endpoint over TLS.
 	 */
 	protected async verifyIDTokenSignature(idToken: string) {
-		let jwt = iife(() => {
+		let header = iife(() => {
 			try {
-				return decodeJWT(idToken);
+				return JWT.decode(idToken).protectedHeader;
 			} catch (error) {
 				throw new IDTokenValidationError("The ID token can't be decoded.", {
 					cause: error,
@@ -433,7 +433,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			}
 		});
 
-		let alg = jwt.header.alg;
+		let alg = header?.alg;
 		if (typeof alg !== "string" || alg === "none") {
 			throw new IDTokenValidationError("The ID token is not signed.");
 		}
@@ -445,38 +445,49 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			);
 		}
 
-		let jwksURI = this.options.jwksURI;
-		let key = await iife(async () => {
-			try {
-				if (alg.startsWith("HS")) {
-					if (this.options.clientSecret === null) {
-						throw new IDTokenValidationError(
-							`The ID token is signed with ${alg}, but there's no client secret to verify it.`,
-						);
-					}
-					return await importHMACSecret(this.options.clientSecret, alg);
-				}
-				// Without a JWK Set an asymmetric signature can't be checked, which
-				// OIDC allows for ID tokens received from the token endpoint over TLS.
-				if (!jwksURI) return null;
-				this.jwks ??= new RemoteJWKSet(jwksURI.toString(), {
-					fetch: this.options.fetch,
-					timeout: this.options.timeout,
-				});
-				return await this.jwks.getKey(jwt.header);
-			} catch (error) {
-				if (error instanceof IDTokenValidationError) throw error;
-				if (error instanceof JWKSError) throw error;
-				throw new IDTokenValidationError(
-					"The ID token signing key can't be used.",
-					{ cause: error },
-				);
-			}
-		});
+		if (!isJWSAlgorithm(alg)) {
+			throw new IDTokenValidationError(
+				`The ID token is signed with ${alg}, which is not supported.`,
+			);
+		}
 
-		if (key === null) return;
-		if (!(await verifyJWTSignature(jwt, key))) {
-			throw new IDTokenValidationError("The ID token signature is invalid.");
+		let keys = iife(() => {
+			if (isHMACAlgorithm(alg)) {
+				if (this.options.clientSecret === null) {
+					throw new IDTokenValidationError(
+						`The ID token is signed with ${alg}, but there's no client secret to verify it.`,
+					);
+				}
+				return this.options.clientSecret;
+			}
+			// Without a JWK Set an asymmetric signature can't be checked, which
+			// OIDC allows for ID tokens received from the token endpoint over TLS.
+			let jwksURI = this.options.jwksURI;
+			if (!jwksURI) return null;
+			this.jwks ??= createRemoteJWKSet(jwksURI, {
+				fetch: this.options.fetch,
+				timeout: this.options.timeout,
+			});
+			return this.jwks;
+		});
+		if (keys === null) return;
+
+		try {
+			await JWT.verify(idToken, await keys, {
+				algorithms: [alg],
+				clockTolerance: this.options.clockTolerance ?? 30,
+			});
+		} catch (error) {
+			let jwksError = toJWKSError(error);
+			if (jwksError) throw jwksError;
+			if (isSignatureError(error)) {
+				throw new IDTokenValidationError("The ID token signature is invalid.", {
+					cause: error,
+				});
+			}
+			throw new IDTokenValidationError("The ID token can't be verified.", {
+				cause: error,
+			});
 		}
 	}
 

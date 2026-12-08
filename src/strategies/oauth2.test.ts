@@ -17,8 +17,13 @@ import {
 	OAuth2RequestError,
 	OAuth2Strategy,
 } from "./oauth2.js";
-import { fakeJWT, generateSigningKey } from "../test/jwt.js";
-import { decodeJWT, signJWT, verifyJWTSignature } from "../lib/oauth2/jwt.js";
+import {
+	decodeJWT,
+	fakeJWT,
+	generateSigningKey,
+	signJWT,
+	verifyJWT,
+} from "../test/jwt.js";
 import { CodeVerifier, State, StateStore } from "../lib/state-store.js";
 
 const server = defineNetwork({
@@ -940,13 +945,14 @@ describe(OAuth2Strategy.name, () => {
 				"scope",
 			]);
 
-			let jwt = decodeJWT(redirect.searchParams.get("request")!);
+			let requestObject = redirect.searchParams.get("request")!;
+			let jwt = decodeJWT(requestObject);
 			expect(jwt.header).toMatchObject({
 				alg: "ES256",
 				kid: "k1",
 				typ: "oauth-authz-req+jwt",
 			});
-			expect(await verifyJWTSignature(jwt, key.publicKey)).toBe(true);
+			expect(await verifyJWT(requestObject, key.publicKey)).toBe(true);
 			expect(jwt.payload).toMatchObject({
 				iss: options.clientId,
 				aud: "https://example.app",
@@ -1026,14 +1032,7 @@ describe(OAuth2Strategy.name, () => {
 
 		async function verifyProof(proof: string) {
 			let jwt = decodeJWT(proof);
-			let key = await crypto.subtle.importKey(
-				"jwk",
-				jwt.header.jwk as JsonWebKey,
-				{ name: "ECDSA", namedCurve: "P-256" },
-				false,
-				["verify"],
-			);
-			expect(await verifyJWTSignature(jwt, key)).toBe(true);
+			expect(await verifyJWT(proof, jwt.header.jwk as JsonWebKey)).toBe(true);
 			return jwt;
 		}
 

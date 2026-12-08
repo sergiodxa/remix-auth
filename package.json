@@ -61,7 +61,10 @@
 	"dependencies": {
 		"@remix-run/headers": "^1.0.1",
 		"@remix-run/response": "^1.0.2",
+		"@sdxc/crypto": "^2026.12.8",
 		"@sdxc/iife": "^2026.10.23",
+		"@sdxc/jwt": "^2026.12.8",
+		"jose": "^6.2.13",
 		"type-fest": "^5.2.0"
 	}
 }

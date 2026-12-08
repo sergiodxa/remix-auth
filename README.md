@@ -440,7 +440,7 @@ let strategy = await OAuth2Strategy.discover(
 
 #### Verify ID token signatures
 
-Set `jwksURI` (`discover` sets it from `jwks_uri`) to verify the signature of the ID token with the provider's public keys. The key set is cached and fetched again, at most once a minute, when a token uses a key ID it doesn't know. ID tokens signed with `HS256`, `HS384` or `HS512` are verified with the client secret. Unsigned (`alg: none`) ID tokens are always rejected. Limit the accepted algorithms with `idTokenSigningAlgorithms`.
+Set `jwksURI` (`discover` sets it from `jwks_uri`) to verify the signature of the ID token with the provider's public keys. The key set is cached for up to ten minutes, and fetched again (at most once every 30 seconds) when a token uses a key ID it doesn't know. When no key in the set fits the token, or the set can't be fetched in time, `authenticate` throws a `JWKSError`. ID tokens signed with `HS256`, `HS384` or `HS512` are verified with the client secret. Unsigned (`alg: none`) ID tokens are always rejected. Limit the accepted algorithms with `idTokenSigningAlgorithms`.
 
 ```ts
 new OAuth2Strategy(

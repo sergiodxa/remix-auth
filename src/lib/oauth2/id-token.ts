@@ -3,8 +3,8 @@
  */
 
 import { iife } from "@sdxc/iife";
+import { JWT } from "@sdxc/jwt";
 import { isStringArray } from "../guards.js";
-import { decodeJWT } from "./jwt.js";
 
 /**
  * Thrown when the ID token returned by the provider fails validation.
@@ -54,7 +54,7 @@ export function validateIDTokenClaims(
 ): IDTokenClaims {
 	let payload = iife(() => {
 		try {
-			return decodeJWT(idToken).payload;
+			return JWT.decode(idToken).payload;
 		} catch (error) {
 			throw new IDTokenValidationError("The ID token can't be decoded.", {
 				cause: error,

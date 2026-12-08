@@ -45,13 +45,12 @@ export {
 	validateIDTokenClaims,
 } from "./id-token.js";
 export {
-	JWTDecodeError,
-	decodeJWT,
-	importHMACSecret,
-	importSigningKey,
-	signJWT,
-	verifyJWTSignature,
-} from "./jwt.js";
-export { JWKSError, RemoteJWKSet } from "./jwks.js";
+	JWKSError,
+	type RemoteJWKSet,
+	createRemoteJWKSet,
+	isSignatureError,
+	toJWKSError,
+} from "./jwks.js";
+export { type JWSAlgorithm, isHMACAlgorithm, isJWSAlgorithm } from "./jws.js";
 export { type UserInfo, UserInfoError, fetchUserInfo } from "./userinfo.js";
 export { DPoP, type DPoPOptions } from "./dpop.js";
