@@ -182,7 +182,10 @@ describe(OAuth2Strategy.name, () => {
 		let strategy = new OAuth2Strategy<User>(options, verify);
 
 		let store = new StateStore();
-		store.set("random-state" as State, "random-code-verifier" as CodeVerifier);
+		store.set(
+			"random-state" as State,
+			"random-code-verifier-0123456789abcdefghijklmnop" as CodeVerifier,
+		);
 
 		let cookie = new Cookie();
 		cookie.set(store.toSetCookie().name as string, store.toString());
