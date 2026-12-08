@@ -5,6 +5,8 @@
  */
 
 import { encodeBase64urlNoPadding } from "./encoding.js";
+import type { IDTokenClaims } from "./id-token.js";
+import { decodeJWT } from "./jwt.js";
 
 export class OAuth2Tokens {
 	constructor(public data: object) {}
@@ -70,6 +72,18 @@ export class OAuth2Tokens {
 			return this.data.id_token;
 		}
 		throw new Error("Missing or invalid field 'id_token'");
+	}
+
+	hasIdToken(): boolean {
+		return "id_token" in this.data && typeof this.data.id_token === "string";
+	}
+
+	/**
+	 * The decoded claims of the ID token. OAuth2Strategy validates them
+	 * before calling your callback.
+	 */
+	idTokenClaims(): IDTokenClaims {
+		return decodeJWT(this.idToken()).payload as IDTokenClaims;
 	}
 }
 

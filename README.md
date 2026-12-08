@@ -405,6 +405,28 @@ new OAuth2Strategy(
 
 `OAuth2Strategy.discover` sets both from the provider metadata.
 
+### Use OpenID Connect ID tokens
+
+When the scopes include `openid`, `OAuth2Strategy` sends a `nonce` with the authorization request and keeps it in the state cookie. If the token response has an `id_token`, the strategy checks its claims before calling your callback, and throws an `IDTokenValidationError` if any check fails:
+
+- `iss` matches the `issuer` option, when set (`discover` sets it)
+- `aud` includes your client ID, and `azp` matches it when present
+- `exp` and `iat` are valid, with `clockTolerance` seconds of skew (30 by default)
+- `nonce` matches the one sent
+
+Read the claims in your callback with `tokens.idTokenClaims()`.
+
+```ts
+let strategy = await OAuth2Strategy.discover(
+	"https://accounts.google.com",
+	{ ...options, scopes: ["openid", "email", "profile"] },
+	async ({ tokens }) => {
+		let claims = tokens.idTokenClaims();
+		return await findOrCreateUser({ id: claims.sub, email: claims.email });
+	},
+);
+```
+
 ### Create a strategy
 
 All strategies extend the `Strategy` abstract class exported by Remix Auth. You can create your own strategies by extending this class and implementing the `authenticate` method.

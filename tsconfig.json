@@ -1,7 +1,7 @@
 {
 	"extends": "@total-typescript/tsconfig/tsc/dom/library",
 	"include": ["src/**/*"],
-	"exclude": ["src/**/*.test.*"],
+	"exclude": ["src/**/*.test.*", "src/test/**"],
 	"compilerOptions": {
 		"rootDir": "./src",
 		"outDir": "./build"

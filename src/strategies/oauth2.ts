@@ -15,8 +15,11 @@ import {
 	type TokenTypeHint,
 	UnexpectedErrorResponseBodyError,
 	UnexpectedResponseError,
+	IDTokenValidationError,
+	type IDTokenClaims,
 	OAuth2DiscoveryError,
 	fetchMetadata,
+	validateIDTokenClaims,
 	generateCodeVerifier,
 	generateState,
 } from "../lib/oauth2/index.js";
@@ -24,6 +27,7 @@ import {
 type URLConstructor = ConstructorParameters<typeof URL>[0];
 
 export {
+	IDTokenValidationError,
 	OAuth2DiscoveryError,
 	OAuth2FetchError,
 	OAuth2RequestError,
@@ -35,6 +39,7 @@ export {
 
 export type {
 	FetchOptions,
+	IDTokenClaims,
 	OAuth2Tokens,
 	TokenEndpointAuthMethod,
 	TokenTypeHint,
@@ -137,9 +142,8 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		let stateFromURL = params.get("state");
 
 		if (stateFromURL === null) {
-			let { state, codeVerifier, url } = await this.createAuthorizationURL(
-				options.scopes,
-			);
+			let { state, codeVerifier, nonce, url } =
+				await this.createAuthorizationURL(options.scopes);
 
 			let audience = arrayify(options.audience ?? this.options.audience ?? []);
 			for (let aud of audience) {
@@ -198,7 +202,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 				this.cookieName,
 				this.cookieOptions,
 			);
-			store.set(state, codeVerifier);
+			store.set(state, codeVerifier, nonce);
 
 			throw redirect(url.toString(), {
 				headers: {
@@ -261,6 +265,15 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			resourceParams(options.resource ?? this.options.resource),
 		);
 
+		if (tokens.hasIdToken()) {
+			validateIDTokenClaims(tokens.idToken(), {
+				clientId: this.options.clientId,
+				issuer: this.options.issuer,
+				nonce: store.getNonce(stateFromURL),
+				clockTolerance: this.options.clockTolerance ?? 30,
+			});
+		}
+
 		// The state cookie is single-use, give the app a header to delete it.
 		let headers = new Headers();
 		let deleteCookie = store.toDeleteCookie(stateFromURL, this.cookieOptions);
@@ -275,16 +288,24 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		if (!isState(state) || !isCodeVerifier(codeVerifier)) {
 			throw new Error("Failed to generate a state and code verifier.");
 		}
+		let scopeList = arrayify(scopes ?? this.options.scopes ?? []);
 
 		let url = await this.client.createAuthorizationURLWithPKCE(
 			this.options.authorizationEndpoint.toString(),
 			state,
 			this.options.codeChallengeMethod ?? CodeChallengeMethod.S256,
 			codeVerifier,
-			arrayify(scopes ?? this.options.scopes ?? []),
+			scopeList,
 		);
 
-		return { state, codeVerifier, url };
+		// OIDC: bind the ID token to this browser session with a nonce.
+		let nonce: string | undefined;
+		if (scopeList.includes("openid")) {
+			nonce = generateState();
+			url.searchParams.set("nonce", nonce);
+		}
+
+		return { state, codeVerifier, nonce, url };
 	}
 
 	protected validateAuthorizationCode(
@@ -615,6 +636,13 @@ export namespace OAuth2Strategy {
 		 * @default false
 		 */
 		requireIssuerParameter?: boolean;
+
+		/**
+		 * Seconds of clock skew allowed between your server and the provider
+		 * when checking the `exp` and `iat` claims of the ID token.
+		 * @default 30
+		 */
+		clockTolerance?: number;
 	}
 
 	/**

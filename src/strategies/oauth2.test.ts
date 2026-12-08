@@ -11,7 +11,12 @@ import { Cookie, SetCookie } from "@remix-run/headers";
 import { http, HttpResponse } from "msw";
 import { FetchInterceptor } from "@mswjs/interceptors/fetch/web";
 import { defineNetwork, InterceptorSource } from "msw/experimental";
-import { OAuth2FetchError, OAuth2Strategy } from "./oauth2.js";
+import {
+	IDTokenValidationError,
+	OAuth2FetchError,
+	OAuth2Strategy,
+} from "./oauth2.js";
+import { fakeJWT } from "../test/jwt.js";
 import { CodeVerifier, State, StateStore } from "../lib/state-store.js";
 
 const server = defineNetwork({
@@ -432,6 +437,113 @@ describe(OAuth2Strategy.name, () => {
 			let strategy = new OAuth2Strategy(issuerOptions, async () => "ok");
 			await expect(strategy.authenticate(callbackRequest())).resolves.toBe(
 				"ok",
+			);
+		});
+	});
+
+	describe("OpenID Connect ID token", () => {
+		let oidcOptions = {
+			...options,
+			issuer: "https://example.app",
+			scopes: ["openid", "email"],
+		};
+
+		async function login(strategy: OAuth2Strategy<unknown>) {
+			let response = await catchResponse(
+				strategy.authenticate(new Request("https://remix.auth/login")),
+			);
+			let redirect = new URL(response.headers.get("location")!);
+			let setCookie = new SetCookie(response.headers.get("set-cookie")!);
+			let cookie = new Cookie();
+			cookie.set(setCookie.name!, setCookie.value!);
+			return {
+				nonce: redirect.searchParams.get("nonce"),
+				state: redirect.searchParams.get("state")!,
+				cookie: cookie.toString(),
+			};
+		}
+
+		function respondWithIdToken(claims: Record<string, unknown>) {
+			server.use(
+				http.post(options.tokenEndpoint, () =>
+					HttpResponse.json({
+						access_token: "a",
+						token_type: "Bearer",
+						id_token: fakeJWT(claims),
+					}),
+				),
+			);
+		}
+
+		function idTokenClaims(nonce: string | null) {
+			let now = Math.floor(Date.now() / 1000);
+			return {
+				iss: "https://example.app",
+				sub: "user",
+				aud: options.clientId,
+				exp: now + 60,
+				iat: now,
+				nonce,
+			};
+		}
+
+		test("sends a nonce only with the openid scope", async () => {
+			let oidc = await login(new OAuth2Strategy(oidcOptions, verify));
+			let plain = await login(new OAuth2Strategy(options, verify));
+
+			expect(oidc.nonce).toMatch(/^[A-Za-z0-9_-]{40,}$/);
+			expect(plain.nonce).toBeNull();
+		});
+
+		test("validates the ID token and its nonce", async () => {
+			let strategy = new OAuth2Strategy(oidcOptions, async ({ tokens }) =>
+				tokens.idTokenClaims(),
+			);
+			let { nonce, state, cookie } = await login(strategy);
+
+			respondWithIdToken(idTokenClaims(nonce));
+
+			let request = new Request(
+				`https://example.com/callback?state=${state}&code=c`,
+				{ headers: { cookie } },
+			);
+
+			let claims = await strategy.authenticate(request);
+			expect(claims).toMatchObject({ sub: "user", nonce });
+		});
+
+		test("rejects an ID token with another nonce", async () => {
+			let strategy = new OAuth2Strategy(oidcOptions, async () => "ok");
+			let { state, cookie } = await login(strategy);
+
+			respondWithIdToken(idTokenClaims("replayed"));
+
+			let request = new Request(
+				`https://example.com/callback?state=${state}&code=c`,
+				{ headers: { cookie } },
+			);
+
+			await expect(strategy.authenticate(request)).rejects.toBeInstanceOf(
+				IDTokenValidationError,
+			);
+		});
+
+		test("rejects an ID token from another issuer", async () => {
+			let strategy = new OAuth2Strategy(oidcOptions, async () => "ok");
+			let { nonce, state, cookie } = await login(strategy);
+
+			respondWithIdToken({
+				...idTokenClaims(nonce),
+				iss: "https://evil.example",
+			});
+
+			let request = new Request(
+				`https://example.com/callback?state=${state}&code=c`,
+				{ headers: { cookie } },
+			);
+
+			await expect(strategy.authenticate(request)).rejects.toThrow(
+				"The ID token iss claim doesn't match the issuer.",
 			);
 		});
 	});
