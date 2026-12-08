@@ -28,6 +28,29 @@ describe("JWS signatures", () => {
 		},
 	);
 
+	test("skips malformed keys in the JWK Set", async () => {
+		let key = await generateSigningKey("RS256", "good");
+		let fetch = mock(async () =>
+			Response.json({ keys: [null, "key", { kid: "no-kty" }, key.jwk] }),
+		);
+		let jwks = new RemoteJWKSet("https://idp.example/jwks", {
+			fetch: fetch as unknown as typeof globalThis.fetch,
+		});
+
+		await expect(jwks.getKey({ alg: "RS256" })).resolves.toBeDefined();
+	});
+
+	test("rejects a JWT header without alg", async () => {
+		let jwks = new RemoteJWKSet("https://idp.example/jwks", {
+			fetch: (async () =>
+				Response.json({ keys: [] })) as unknown as typeof globalThis.fetch,
+		});
+
+		await expect(jwks.getKey({ kid: "a" })).rejects.toThrow(
+			"The JWT header has no alg.",
+		);
+	});
+
 	test("refetches the JWK Set for an unknown kid once", async () => {
 		let oldKey = await generateSigningKey("RS256", "old");
 		let newKey = await generateSigningKey("RS256", "new");

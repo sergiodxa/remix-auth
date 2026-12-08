@@ -17,8 +17,8 @@ export interface DecodedJWT {
 	header: Record<string, unknown>;
 	payload: Record<string, unknown>;
 	/** The bytes that were signed, `<header>.<payload>`. */
-	signingInput: Uint8Array;
-	signature: Uint8Array;
+	signingInput: Uint8Array<ArrayBuffer>;
+	signature: Uint8Array<ArrayBuffer>;
 }
 
 /**
@@ -55,7 +55,7 @@ function decodeJSONPart(part: string, name: string) {
 	return value;
 }
 
-export function decodeBase64url(value: string): Uint8Array {
+export function decodeBase64url(value: string): Uint8Array<ArrayBuffer> {
 	if (!/^[A-Za-z0-9_-]*$/.test(value)) {
 		throw new JWTDecodeError("Invalid base64url value.");
 	}
@@ -142,10 +142,14 @@ function hmac(hash: string): JWSAlgorithm {
  * supported. `none` is never supported.
  */
 export function jwsAlgorithm(alg: unknown): JWSAlgorithm {
-	if (typeof alg !== "string" || !Object.hasOwn(JWS_ALGORITHMS, alg)) {
+	let algorithm =
+		typeof alg === "string" && Object.hasOwn(JWS_ALGORITHMS, alg)
+			? JWS_ALGORITHMS[alg]
+			: undefined;
+	if (algorithm === undefined) {
 		throw new JWTDecodeError(`Unsupported JWS algorithm: ${String(alg)}`);
 	}
-	return JWS_ALGORITHMS[alg]!;
+	return algorithm;
 }
 
 /**
@@ -186,12 +190,7 @@ export function verifyJWTSignature(
 	key: CryptoKey,
 ): Promise<boolean> {
 	let { signParams } = jwsAlgorithm(jwt.header.alg);
-	return crypto.subtle.verify(
-		signParams,
-		key,
-		jwt.signature as Uint8Array<ArrayBuffer>,
-		jwt.signingInput as Uint8Array<ArrayBuffer>,
-	);
+	return crypto.subtle.verify(signParams, key, jwt.signature, jwt.signingInput);
 }
 
 /**

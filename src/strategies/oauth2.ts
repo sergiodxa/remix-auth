@@ -321,11 +321,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			);
 		}
 
-		// Without a JWK Set an asymmetric signature can't be checked, which OIDC
-		// allows for ID tokens received from the token endpoint over TLS.
 		let jwksURI = this.options.jwksURI;
-		if (!alg.startsWith("HS") && !jwksURI) return;
-
 		let key = await iife(async () => {
 			try {
 				if (alg.startsWith("HS")) {
@@ -336,7 +332,10 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 					}
 					return await importHMACSecret(this.options.clientSecret, alg);
 				}
-				this.jwks ??= new RemoteJWKSet(jwksURI!.toString(), {
+				// Without a JWK Set an asymmetric signature can't be checked, which
+				// OIDC allows for ID tokens received from the token endpoint over TLS.
+				if (!jwksURI) return null;
+				this.jwks ??= new RemoteJWKSet(jwksURI.toString(), {
 					fetch: this.options.fetch,
 					timeout: this.options.timeout,
 				});
@@ -351,6 +350,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			}
 		});
 
+		if (key === null) return;
 		if (!(await verifyJWTSignature(jwt, key))) {
 			throw new IDTokenValidationError("The ID token signature is invalid.");
 		}

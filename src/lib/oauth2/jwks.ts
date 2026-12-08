@@ -2,6 +2,7 @@
  * Fetch and cache the public keys of a provider (a JSON Web Key Set).
  */
 
+import { isRecord } from "../guards.js";
 import { importJWK, jwsAlgorithm } from "./jwt.js";
 import { type FetchOptions, createTimeoutSignal } from "./request.js";
 
@@ -36,7 +37,10 @@ export class RemoteJWKSet {
 	 * rotated its keys.
 	 */
 	async getKey(header: Record<string, unknown>): Promise<CryptoKey> {
-		let alg = header.alg as string;
+		let alg = header.alg;
+		if (typeof alg !== "string") {
+			throw new JWKSError("The JWT header has no alg.");
+		}
 		let kid = typeof header.kid === "string" ? header.kid : undefined;
 
 		let jwk = this.find(await this.load(), alg, kid);
@@ -86,12 +90,27 @@ export class RemoteJWKSet {
 		if (!response.ok) {
 			throw new JWKSError(`Failed to fetch the JWK Set from ${this.uri}`);
 		}
-		let body = (await response.json()) as { keys?: unknown };
-		if (!Array.isArray(body?.keys)) {
+		let body: unknown = await response.json();
+		if (!isRecord(body) || !Array.isArray(body.keys)) {
 			throw new JWKSError("The JWK Set has no keys array.");
 		}
-		this.keys = body.keys as JWK[];
+		// RFC 7517 section 5: skip keys that can't be read instead of failing
+		// the whole set.
+		this.keys = body.keys.filter(isJWK);
 		this.fetchedAt = Date.now();
 		return this.keys;
 	}
+}
+
+/**
+ * A JWK this module can match on: an object with a `kty`, and `kid`, `use`
+ * and `alg` as strings when present. `importJWK` checks the rest.
+ */
+function isJWK(value: unknown): value is JWK {
+	if (!isRecord(value) || typeof value.kty !== "string") return false;
+	for (let member of ["kid", "use", "alg"]) {
+		let field = value[member];
+		if (field !== undefined && typeof field !== "string") return false;
+	}
+	return true;
 }
