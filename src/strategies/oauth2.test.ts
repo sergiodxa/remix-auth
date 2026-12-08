@@ -187,6 +187,44 @@ describe(OAuth2Strategy.name, () => {
 		expect(strategy.authenticate(request)).resolves.toEqual(user);
 	});
 
+	test("sends the client secret in the body with client_secret_post", async () => {
+		let handler = mock(async ({ request }: { request: Request }) => {
+			let body = new URLSearchParams(await request.text());
+			expect(request.headers.has("Authorization")).toBe(false);
+			expect(body.get("client_id")).toBe(options.clientId);
+			expect(body.get("client_secret")).toBe(options.clientSecret);
+			expect(body.get("code")).toBe("random-code");
+			return HttpResponse.json({
+				access_token: "mocked",
+				expires_in: 3600,
+				token_type: "Bearer",
+			});
+		});
+
+		server.use(http.post("https://example.app/token", handler));
+
+		let strategy = new OAuth2Strategy<User>(
+			{ ...options, tokenEndpointAuthMethod: "client_secret_post" },
+			verify,
+		);
+
+		let store = new StateStore();
+		store.set("random-state" as State, "random-code-verifier" as CodeVerifier);
+
+		let cookie = new Cookie();
+		cookie.set(store.toSetCookie()?.name as string, store.toString());
+
+		let request = new Request(
+			"https://example.com/callback?state=random-state&code=random-code",
+			{ headers: { cookie: cookie.toString() } },
+		);
+
+		await strategy.authenticate(request);
+
+		expect(handler).toHaveBeenCalledTimes(1);
+		expect(verify).toHaveBeenCalled();
+	});
+
 	test("discovers provider configuration", async () => {
 		let handler = mock().mockImplementationOnce(() =>
 			HttpResponse.json({

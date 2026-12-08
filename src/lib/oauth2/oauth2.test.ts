@@ -1,8 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { http, HttpResponse } from "msw";
+import { FetchInterceptor } from "@mswjs/interceptors/fetch/web";
+import { defineNetwork, InterceptorSource } from "msw/experimental";
 import {
 	CodeChallengeMethod,
 	OAuth2Client,
 	OAuth2Tokens,
+	type TokenEndpointAuthMethod,
 	createS256CodeChallenge,
 	generateCodeVerifier,
 	generateState,
@@ -93,4 +97,133 @@ describe("oauth2 helpers", () => {
 		expect(decodeURIComponent(user!)).toBe("client:id");
 		expect(decodeURIComponent(pass)).toBe("s+ecret");
 	});
+});
+
+describe("OAuth2Client token endpoint authentication", () => {
+	const TOKEN_ENDPOINT = "https://idp.example/token";
+	const REVOCATION_ENDPOINT = "https://idp.example/revoke";
+
+	let captured: { headers: Headers; body: URLSearchParams }[] = [];
+
+	async function capture(request: Request) {
+		captured.push({
+			headers: request.headers,
+			body: new URLSearchParams(await request.text()),
+		});
+	}
+
+	const server = defineNetwork({
+		sources: [
+			new InterceptorSource({ interceptors: [new FetchInterceptor()] }),
+		],
+		handlers: [
+			http.post(TOKEN_ENDPOINT, async ({ request }) => {
+				await capture(request);
+				return HttpResponse.json({
+					access_token: "access",
+					token_type: "Bearer",
+					expires_in: 3600,
+				});
+			}),
+			http.post(REVOCATION_ENDPOINT, async ({ request }) => {
+				await capture(request);
+				return new HttpResponse(null, { status: 200 });
+			}),
+		],
+	});
+
+	beforeAll(async () => {
+		await server.enable();
+	});
+
+	afterAll(async () => {
+		await server.disable();
+	});
+
+	const operations = [
+		{
+			name: "validateAuthorizationCode",
+			run: (client: OAuth2Client) =>
+				client.validateAuthorizationCode(TOKEN_ENDPOINT, "code", "verifier"),
+		},
+		{
+			name: "refreshAccessToken",
+			run: (client: OAuth2Client) =>
+				client.refreshAccessToken(TOKEN_ENDPOINT, "refresh", []),
+		},
+		{
+			name: "revokeToken",
+			run: (client: OAuth2Client) =>
+				client.revokeToken(REVOCATION_ENDPOINT, "token"),
+		},
+	] as const;
+
+	async function send(
+		operation: (typeof operations)[number],
+		clientSecret: string | null,
+		method?: TokenEndpointAuthMethod,
+	) {
+		captured = [];
+		let client = new OAuth2Client(
+			"client-id",
+			clientSecret,
+			"https://app.example/callback",
+			method,
+		);
+		await operation.run(client);
+		expect(captured).toHaveLength(1);
+		return captured[0]!;
+	}
+
+	for (let operation of operations) {
+		describe(operation.name, () => {
+			test("uses HTTP Basic by default", async () => {
+				let { headers, body } = await send(operation, "client-secret");
+
+				expect(headers.get("Authorization")).toBe(
+					`Basic ${encodeBasicCredentials("client-id", "client-secret")}`,
+				);
+				expect(body.has("client_id")).toBe(false);
+				expect(body.has("client_secret")).toBe(false);
+			});
+
+			test("uses HTTP Basic with client_secret_basic", async () => {
+				let { headers, body } = await send(
+					operation,
+					"client-secret",
+					"client_secret_basic",
+				);
+
+				expect(headers.get("Authorization")).toBe(
+					`Basic ${encodeBasicCredentials("client-id", "client-secret")}`,
+				);
+				expect(body.has("client_secret")).toBe(false);
+			});
+
+			test("sends the credentials in the body with client_secret_post", async () => {
+				let { headers, body } = await send(
+					operation,
+					"client-secret",
+					"client_secret_post",
+				);
+
+				expect(headers.has("Authorization")).toBe(false);
+				expect(body.get("client_id")).toBe("client-id");
+				expect(body.get("client_secret")).toBe("client-secret");
+			});
+
+			for (let method of [
+				"client_secret_basic",
+				"client_secret_post",
+			] as const) {
+				test(`sends only client_id for a public client with ${method}`, async () => {
+					let { headers, body } = await send(operation, null, method);
+
+					expect(headers.has("Authorization")).toBe(false);
+					expect(body.get("client_id")).toBe("client-id");
+					expect(body.has("client_secret")).toBe(false);
+				});
+			}
+		});
+	}
 });

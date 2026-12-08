@@ -14,6 +14,7 @@ import {
 	OAuth2Client,
 	OAuth2RequestError,
 	type OAuth2Tokens,
+	type TokenEndpointAuthMethod,
 	UnexpectedErrorResponseBodyError,
 	UnexpectedResponseError,
 	generateCodeVerifier,
@@ -32,7 +33,7 @@ export {
 	StateStore,
 };
 
-export type { OAuth2Tokens };
+export type { OAuth2Tokens, TokenEndpointAuthMethod };
 
 /**
  * Valid prompt values for OIDC authentication requests.
@@ -65,6 +66,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			options.clientId,
 			options.clientSecret,
 			options.redirectURI?.toString() ?? null,
+			options.tokenEndpointAuthMethod ?? "client_secret_basic",
 		);
 	}
 
@@ -466,6 +468,22 @@ export namespace OAuth2Strategy {
 		 * @default "CodeChallengeMethod.S256"
 		 */
 		codeChallengeMethod?: CodeChallengeMethod;
+
+		/**
+		 * How the client authenticates at the token endpoint (code exchange,
+		 * refresh and revocation) when `clientSecret` is set.
+		 *
+		 * - `client_secret_basic`: send the client ID and secret in an HTTP Basic
+		 *   `Authorization` header.
+		 * - `client_secret_post`: send `client_id` and `client_secret` in the
+		 *   request body, for providers that expect them there (e.g. Auth0
+		 *   applications set to "Client Secret (Post)").
+		 *
+		 * When `clientSecret` is `null`, only `client_id` is sent in the body,
+		 * whatever this option says.
+		 * @default "client_secret_basic"
+		 */
+		tokenEndpointAuthMethod?: TokenEndpointAuthMethod;
 	}
 
 	/**
