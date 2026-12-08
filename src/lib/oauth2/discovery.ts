@@ -3,6 +3,7 @@
  */
 
 import { iife } from "@sdxc/iife";
+import { isRecord, isStringArray } from "../guards.js";
 import { type FetchOptions, createTimeoutSignal } from "./request.js";
 
 const OPENID_CONFIGURATION = ".well-known/openid-configuration";
@@ -54,11 +55,11 @@ export async function fetchMetadata(
 	}
 
 	let raw: unknown = await response.json();
-	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+	if (!isRecord(raw)) {
 		throw new OAuth2DiscoveryError("The provider metadata is not an object.");
 	}
 
-	return validateMetadata(raw as Record<string, unknown>, issuer);
+	return validateMetadata(raw, issuer);
 }
 
 function validateMetadata(
@@ -78,8 +79,8 @@ function validateMetadata(
 
 	let metadata: AuthorizationServerMetadata = {
 		issuer,
-		authorization_endpoint: endpoint(raw, "authorization_endpoint", true)!,
-		token_endpoint: endpoint(raw, "token_endpoint", true)!,
+		authorization_endpoint: requiredEndpoint(raw, "authorization_endpoint"),
+		token_endpoint: requiredEndpoint(raw, "token_endpoint"),
 		revocation_endpoint: endpoint(raw, "revocation_endpoint"),
 		code_challenge_methods_supported: stringArray(
 			raw,
@@ -148,9 +149,12 @@ function requiredString(raw: Record<string, unknown>, key: string) {
 function endpoint(
 	raw: Record<string, unknown>,
 	key: string,
-	required = false,
 ): string | undefined {
-	if (!required && raw[key] === undefined) return undefined;
+	if (raw[key] === undefined) return undefined;
+	return requiredEndpoint(raw, key);
+}
+
+function requiredEndpoint(raw: Record<string, unknown>, key: string): string {
 	let value = requiredString(raw, key);
 	let url = iife(() => {
 		try {
@@ -169,8 +173,8 @@ function stringArray(
 ): string[] | undefined {
 	let value = raw[key];
 	if (value === undefined) return undefined;
-	if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
+	if (!isStringArray(value)) {
 		throw new OAuth2DiscoveryError(`The ${key} must be an array of strings.`);
 	}
-	return value as string[];
+	return value;
 }
