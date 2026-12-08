@@ -42,10 +42,25 @@ export type TokenTypeHint = "access_token" | "refresh_token";
 
 /**
  * The response of a token introspection request (RFC 7662 section 2.2).
- * Only `active` is guaranteed; when it's false no other field is returned.
+ * Check `active` first: only an active token carries the other fields.
  */
-export interface TokenIntrospection {
-	active: boolean;
+export type TokenIntrospection =
+	ActiveTokenIntrospection | InactiveTokenIntrospection;
+
+/**
+ * An inactive token: expired, revoked, never issued, or not one this client
+ * may introspect. The provider returns nothing else about it.
+ */
+export interface InactiveTokenIntrospection {
+	active: false;
+}
+
+/**
+ * An active token and what the provider says about it. Every field but
+ * `active` is optional, and providers may add their own.
+ */
+export interface ActiveTokenIntrospection {
+	active: true;
 	scope?: string;
 	client_id?: string;
 	username?: string;
@@ -210,7 +225,9 @@ export class OAuth2Client {
 		if (!("active" in data) || typeof data.active !== "boolean") {
 			throw new Error("Missing or invalid 'active' field");
 		}
-		return data as TokenIntrospection;
+		// RFC 7662 section 2.2: an inactive token gets no other information.
+		if (!data.active) return { active: false };
+		return data as ActiveTokenIntrospection;
 	}
 
 	private setClientCredentialsInBody(body: URLSearchParams): void {

@@ -765,6 +765,23 @@ describe(OAuth2Strategy.name, () => {
 		).resolves.toEqual({ active: true, scope: "read", sub: "user" });
 	});
 
+	test("introspection of an inactive token returns only active: false", async () => {
+		server.use(
+			http.post("https://example.app/introspect", () =>
+				HttpResponse.json({ active: false, scope: "read", sub: "user" }),
+			),
+		);
+
+		let strategy = new OAuth2Strategy(
+			{ ...options, introspectionEndpoint: "https://example.app/introspect" },
+			verify,
+		);
+
+		let result = await strategy.introspectToken("token");
+		expect(result).toEqual({ active: false });
+		if (result.active) expect.unreachable();
+	});
+
 	test("introspectToken throws without an introspection endpoint", () => {
 		let strategy = new OAuth2Strategy(options, verify);
 		expect(() => strategy.introspectToken("token")).toThrow(

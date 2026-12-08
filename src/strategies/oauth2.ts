@@ -13,6 +13,8 @@ import {
 	OAuth2RequestError,
 	type OAuth2Tokens,
 	type TokenEndpointAuthMethod,
+	type ActiveTokenIntrospection,
+	type InactiveTokenIntrospection,
 	type TokenIntrospection,
 	type TokenTypeHint,
 	UnexpectedErrorResponseBodyError,
@@ -55,6 +57,8 @@ export type {
 	IDTokenClaims,
 	OAuth2Tokens,
 	TokenEndpointAuthMethod,
+	ActiveTokenIntrospection,
+	InactiveTokenIntrospection,
 	TokenIntrospection,
 	TokenTypeHint,
 };
