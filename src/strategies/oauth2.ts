@@ -229,8 +229,9 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 				this.cookieName,
 				this.cookieOptions,
 			);
-			if (this.options.requestObjectSigningKey) {
-				url = await this.createRequestObject(url);
+			let { requestObjectSigningKey } = this.options;
+			if (requestObjectSigningKey) {
+				url = await this.createRequestObject(url, requestObjectSigningKey);
 			}
 
 			if (this.options.pushedAuthorizationRequests) {
@@ -347,8 +348,10 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 	 * with `client_id` and `request`. `response_type` and `scope` are kept
 	 * outside too, because OpenID Connect requires them in the query.
 	 */
-	protected async createRequestObject(url: URL): Promise<URL> {
-		let signingKey = this.options.requestObjectSigningKey!;
+	protected async createRequestObject(
+		url: URL,
+		signingKey: SigningKey,
+	): Promise<URL> {
 		let key = await importSigningKey(signingKey);
 
 		let claims: Record<string, unknown> = {};
