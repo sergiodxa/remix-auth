@@ -242,6 +242,7 @@ describe(OAuth2Strategy.name, () => {
 				"https://idp.example/.well-known/openid-configuration",
 			);
 			return Response.json({
+				issuer: "https://idp.example",
 				authorization_endpoint: "https://idp.example/authorize",
 				token_endpoint: "https://idp.example/token",
 			});
@@ -483,6 +484,7 @@ describe(OAuth2Strategy.name, () => {
 	test("discovers provider configuration", async () => {
 		let handler = mock().mockImplementationOnce(() =>
 			HttpResponse.json({
+				issuer: "https://accounts.google.com",
 				authorization_endpoint: "https://accounts.google.com/o/oauth2/v2/auth",
 				token_endpoint: "https://oauth2.googleapis.com/token",
 				revocation_endpoint: "https://oauth2.googleapis.com/revoke",
@@ -511,11 +513,40 @@ describe(OAuth2Strategy.name, () => {
 		expect(handler).toHaveBeenCalledTimes(1);
 	});
 
+	test("discover uses S256 even if the provider only lists plain", async () => {
+		let fetch = async () =>
+			Response.json({
+				issuer: "https://idp.example",
+				authorization_endpoint: "https://idp.example/authorize",
+				token_endpoint: "https://idp.example/token",
+				code_challenge_methods_supported: ["plain"],
+			});
+
+		let strategy = await OAuth2Strategy.discover(
+			"https://idp.example",
+			{
+				clientId: options.clientId,
+				clientSecret: options.clientSecret,
+				redirectURI: options.redirectURI,
+				scopes: options.scopes,
+				fetch: fetch as unknown as typeof globalThis.fetch,
+			},
+			verify,
+		);
+
+		let response = await catchResponse(
+			strategy.authenticate(new Request("https://remix.auth/login")),
+		);
+		let redirect = new URL(response.headers.get("location")!);
+		expect(redirect.searchParams.get("code_challenge_method")).toBe("S256");
+	});
+
 	test("discover in a subclass returns the subclass", async () => {
 		class SubStrategy<U> extends OAuth2Strategy<U> {}
 
 		let handler = mock().mockImplementationOnce(() =>
 			HttpResponse.json({
+				issuer: "https://accounts.google.com",
 				authorization_endpoint: "https://accounts.google.com/o/oauth2/v2/auth",
 				token_endpoint: "https://oauth2.googleapis.com/token",
 				revocation_endpoint: "https://oauth2.googleapis.com/revoke",

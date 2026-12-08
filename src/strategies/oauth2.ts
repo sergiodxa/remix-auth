@@ -1,4 +1,3 @@
-import { ObjectParser } from "@edgefirst-dev/data/parser";
 import type { Jsonify } from "type-fest";
 import { Strategy } from "../strategy.js";
 import { createRedirectResponse as redirect } from "@remix-run/response/redirect";
@@ -16,16 +15,16 @@ import {
 	type TokenTypeHint,
 	UnexpectedErrorResponseBodyError,
 	UnexpectedResponseError,
-	createTimeoutSignal,
+	OAuth2DiscoveryError,
+	fetchMetadata,
 	generateCodeVerifier,
 	generateState,
 } from "../lib/oauth2/index.js";
 
 type URLConstructor = ConstructorParameters<typeof URL>[0];
 
-const WELL_KNOWN = ".well-known/openid-configuration";
-
 export {
+	OAuth2DiscoveryError,
 	OAuth2FetchError,
 	OAuth2RequestError,
 	CodeChallengeMethod,
@@ -403,41 +402,17 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			>,
 		callback: Strategy.CallbackFunction<U, OAuth2Strategy.CallbackOptions>,
 	) {
-		// Parse the URI into a URL object
-		let url = new URL(uri);
-
-		if (!url.pathname.includes("well-known")) {
-			// Add the well-known path to the URL if it's not already there
-			url.pathname = url.pathname.endsWith("/")
-				? `${url.pathname}${WELL_KNOWN}`
-				: `${url.pathname}/${WELL_KNOWN}`;
-		}
-
-		// Fetch the metadata from the issuer and validate it
-		let fetch = options.fetch ?? globalThis.fetch;
-		let response = await fetch(url, {
-			headers: { Accept: "application/json" },
-			signal: createTimeoutSignal(options.timeout),
-		});
-
-		// If the response is not OK, throw an error
-		if (!response.ok) throw new Error(`Failed to discover issuer at ${url}`);
-
-		// Parse the response body
-		let parser = new ObjectParser(await response.json());
+		let metadata = await fetchMetadata(uri, options);
 
 		return new this(
 			{
-				authorizationEndpoint: new URL(parser.string("authorization_endpoint")),
-				tokenEndpoint: new URL(parser.string("token_endpoint")),
-				tokenRevocationEndpoint: parser.has("revocation_endpoint")
-					? new URL(parser.string("revocation_endpoint"))
-					: undefined,
-				codeChallengeMethod: parser.has("code_challenge_methods_supported")
-					? parser.array("code_challenge_methods_supported").includes("S256")
-						? CodeChallengeMethod.S256
-						: CodeChallengeMethod.Plain
-					: undefined,
+				authorizationEndpoint: metadata.authorization_endpoint,
+				tokenEndpoint: metadata.token_endpoint,
+				tokenRevocationEndpoint: metadata.revocation_endpoint,
+				// Always default to S256, even when the provider only lists plain:
+				// downgrading silently would weaken PKCE. Pass codeChallengeMethod
+				// to opt into plain for such a provider.
+				codeChallengeMethod: CodeChallengeMethod.S256,
 				...options,
 			},
 			callback,

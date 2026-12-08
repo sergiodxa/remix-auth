@@ -26,3 +26,8 @@ export {
 	generateState,
 	OAuth2Tokens,
 } from "./tokens.js";
+export {
+	type AuthorizationServerMetadata,
+	OAuth2DiscoveryError,
+	fetchMetadata,
+} from "./discovery.js";
