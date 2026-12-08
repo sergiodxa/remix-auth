@@ -95,7 +95,11 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			options.clientSecret,
 			options.redirectURI?.toString() ?? null,
 			options.tokenEndpointAuthMethod ?? "client_secret_basic",
-			{ fetch: options.fetch, timeout: options.timeout },
+			{
+				fetch: options.fetch,
+				timeout: options.timeout,
+				clientAssertionAudience: options.clientAssertionAudience?.toString(),
+			},
 		);
 	}
 
@@ -675,6 +679,7 @@ function pickTokenEndpointAuthMethod(
 		return "client_secret_basic";
 	}
 	if (supported.includes("client_secret_post")) return "client_secret_post";
+	if (supported.includes("client_secret_jwt")) return "client_secret_jwt";
 	return "client_secret_basic";
 }
 
@@ -798,12 +803,22 @@ export namespace OAuth2Strategy {
 		 * - `client_secret_post`: send `client_id` and `client_secret` in the
 		 *   request body, for providers that expect them there (e.g. Auth0
 		 *   applications set to "Client Secret (Post)").
+		 * - `client_secret_jwt`: send a short-lived JWT signed with the client
+		 *   secret (HS256) as `client_assertion` (RFC 7523). The secret itself
+		 *   never leaves your server.
 		 *
 		 * When `clientSecret` is `null`, only `client_id` is sent in the body,
 		 * whatever this option says.
 		 * @default "client_secret_basic"
 		 */
 		tokenEndpointAuthMethod?: TokenEndpointAuthMethod;
+
+		/**
+		 * The `aud` claim of the client assertion JWTs sent with JWT client
+		 * authentication. Some providers expect their issuer identifier here.
+		 * @default the URL of the endpoint the request is sent to
+		 */
+		clientAssertionAudience?: URLConstructor;
 
 		/**
 		 * How the provider returns the authorization response.

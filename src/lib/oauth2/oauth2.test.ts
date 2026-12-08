@@ -14,6 +14,7 @@ import {
 	generateState,
 } from "./index.js";
 import { encodeBasicCredentials } from "./request.js";
+import { decodeJWT, importHMACSecret, verifyJWTSignature } from "./jwt.js";
 
 describe("oauth2 helpers", () => {
 	test("generateState and generateCodeVerifier return base64url without padding", () => {
@@ -214,9 +215,40 @@ describe("OAuth2Client token endpoint authentication", () => {
 				expect(body.get("client_secret")).toBe("client-secret");
 			});
 
+			test("sends a signed client assertion with client_secret_jwt", async () => {
+				let { headers, body } = await send(
+					operation,
+					"client-secret",
+					"client_secret_jwt",
+				);
+
+				expect(headers.has("Authorization")).toBe(false);
+				expect(body.has("client_secret")).toBe(false);
+				expect(body.get("client_assertion_type")).toBe(
+					"urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+				);
+
+				let jwt = decodeJWT(body.get("client_assertion")!);
+				let key = await importHMACSecret("client-secret", "HS256");
+				expect(jwt.header.alg).toBe("HS256");
+				expect(await verifyJWTSignature(jwt, key)).toBe(true);
+				expect(jwt.payload).toMatchObject({
+					iss: "client-id",
+					sub: "client-id",
+					aud:
+						operation.name === "revokeToken"
+							? REVOCATION_ENDPOINT
+							: TOKEN_ENDPOINT,
+				});
+				let { iat, exp, jti } = jwt.payload as Record<string, number>;
+				expect(exp - iat).toBe(60);
+				expect(jti).toBeString();
+			});
+
 			for (let method of [
 				"client_secret_basic",
 				"client_secret_post",
+				"client_secret_jwt",
 			] as const) {
 				test(`sends only client_id for a public client with ${method}`, async () => {
 					let { headers, body } = await send(operation, null, method);

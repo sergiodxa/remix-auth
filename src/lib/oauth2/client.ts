@@ -13,6 +13,7 @@ import {
 	sendTokenRequest,
 	sendTokenRevocationRequest,
 } from "./request.js";
+import { importHMACSecret, signJWT } from "./jwt.js";
 import { createS256CodeChallenge, type OAuth2Tokens } from "./tokens.js";
 
 export enum CodeChallengeMethod {
@@ -28,11 +29,27 @@ export enum CodeChallengeMethod {
  *   Basic `Authorization` header.
  * - `client_secret_post`: send `client_id` and `client_secret` in the
  *   request body.
+ * - `client_secret_jwt`: send a JWT signed with the client secret (HS256)
+ *   as `client_assertion` (RFC 7523).
  *
  * @see https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1
  */
 export type TokenEndpointAuthMethod =
-	"client_secret_basic" | "client_secret_post";
+	"client_secret_basic" | "client_secret_post" | "client_secret_jwt";
+
+const CLIENT_ASSERTION_TYPE =
+	"urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
+
+/**
+ * Options for the OAuth2Client.
+ */
+export interface OAuth2ClientOptions extends FetchOptions {
+	/**
+	 * The `aud` of the JWTs used by `client_secret_jwt`. Defaults to the URL
+	 * of the endpoint the request is sent to.
+	 */
+	clientAssertionAudience?: string;
+}
 
 /**
  * Tells the server which kind of token is being revoked or introspected, so
@@ -80,24 +97,24 @@ export class OAuth2Client {
 	private clientPassword: string | null;
 	private redirectURI: string | null;
 	private tokenEndpointAuthMethod: TokenEndpointAuthMethod;
-	private fetchOptions: FetchOptions;
+	private options: OAuth2ClientOptions;
 
 	constructor(
 		clientId: string,
 		clientPassword: string | null,
 		redirectURI: string | null,
 		tokenEndpointAuthMethod: TokenEndpointAuthMethod = "client_secret_basic",
-		fetchOptions: FetchOptions = {},
+		options: OAuth2ClientOptions = {},
 	) {
 		this.clientId = clientId;
 		this.clientPassword = clientPassword;
 		this.redirectURI = redirectURI;
 		this.tokenEndpointAuthMethod = tokenEndpointAuthMethod;
-		this.fetchOptions = fetchOptions;
+		this.options = options;
 	}
 
 	private get fetch(): typeof fetch {
-		return this.fetchOptions.fetch ?? fetch;
+		return this.options.fetch ?? fetch;
 	}
 
 	createAuthorizationURL(
@@ -161,9 +178,7 @@ export class OAuth2Client {
 		if (codeVerifier !== null) {
 			body.set("code_verifier", codeVerifier);
 		}
-		this.setClientCredentialsInBody(body);
-		let request = createOAuth2Request(tokenEndpoint, body, this.fetchOptions);
-		this.setClientCredentialsInHeader(request);
+		let request = await this.createAuthenticatedRequest(tokenEndpoint, body);
 		return await sendTokenRequest(request, this.fetch);
 	}
 
@@ -176,12 +191,10 @@ export class OAuth2Client {
 		let body = new URLSearchParams(extraParams);
 		body.set("grant_type", "refresh_token");
 		body.set("refresh_token", refreshToken);
-		this.setClientCredentialsInBody(body);
 		if (scopes.length > 0) {
 			body.set("scope", scopes.join(" "));
 		}
-		let request = createOAuth2Request(tokenEndpoint, body, this.fetchOptions);
-		this.setClientCredentialsInHeader(request);
+		let request = await this.createAuthenticatedRequest(tokenEndpoint, body);
 		return await sendTokenRequest(request, this.fetch);
 	}
 
@@ -193,13 +206,10 @@ export class OAuth2Client {
 		let body = new URLSearchParams();
 		body.set("token", token);
 		if (tokenTypeHint) body.set("token_type_hint", tokenTypeHint);
-		this.setClientCredentialsInBody(body);
-		let request = createOAuth2Request(
+		let request = await this.createAuthenticatedRequest(
 			tokenRevocationEndpoint,
 			body,
-			this.fetchOptions,
 		);
-		this.setClientCredentialsInHeader(request);
 		await sendTokenRevocationRequest(request, this.fetch);
 	}
 
@@ -214,34 +224,76 @@ export class OAuth2Client {
 		let body = new URLSearchParams();
 		body.set("token", token);
 		if (tokenTypeHint) body.set("token_type_hint", tokenTypeHint);
-		this.setClientCredentialsInBody(body);
-		let request = createOAuth2Request(
+		let request = await this.createAuthenticatedRequest(
 			introspectionEndpoint,
 			body,
-			this.fetchOptions,
 		);
-		this.setClientCredentialsInHeader(request);
 		let data = await sendJSONRequest(request, this.fetch, "active");
 		return parseTokenIntrospection(data);
 	}
 
-	private setClientCredentialsInBody(body: URLSearchParams): void {
+	/**
+	 * Create a POST request to an endpoint of the authorization server,
+	 * authenticated with the configured token endpoint auth method.
+	 */
+	protected async createAuthenticatedRequest(
+		endpoint: string,
+		body: URLSearchParams,
+	): Promise<Request> {
+		let method = this.tokenEndpointAuthMethod;
+
 		if (this.clientPassword === null) {
+			// Public client: identify, don't authenticate.
 			body.set("client_id", this.clientId);
-		} else if (this.tokenEndpointAuthMethod === "client_secret_post") {
+		} else if (method === "client_secret_post") {
 			body.set("client_id", this.clientId);
 			body.set("client_secret", this.clientPassword);
+		} else if (method === "client_secret_jwt") {
+			let key = await importHMACSecret(this.clientPassword, "HS256", "sign");
+			body.set("client_id", this.clientId);
+			body.set("client_assertion_type", CLIENT_ASSERTION_TYPE);
+			body.set(
+				"client_assertion",
+				await this.createClientAssertion(endpoint, key, "HS256"),
+			);
 		}
+
+		let request = createOAuth2Request(endpoint, body, this.options);
+
+		if (this.clientPassword !== null && method === "client_secret_basic") {
+			let encodedCredentials = encodeBasicCredentials(
+				this.clientId,
+				this.clientPassword,
+			);
+			request.headers.set("Authorization", `Basic ${encodedCredentials}`);
+		}
+
+		return request;
 	}
 
-	private setClientCredentialsInHeader(request: Request): void {
-		if (this.clientPassword === null) return;
-		if (this.tokenEndpointAuthMethod !== "client_secret_basic") return;
-		let encodedCredentials = encodeBasicCredentials(
-			this.clientId,
-			this.clientPassword,
+	/**
+	 * Create a JWT that authenticates the client (RFC 7523 section 2.2).
+	 */
+	protected createClientAssertion(
+		endpoint: string,
+		key: CryptoKey,
+		alg: string,
+		header: Record<string, unknown> = {},
+	) {
+		let now = Math.floor(Date.now() / 1000);
+		return signJWT(
+			{
+				iss: this.clientId,
+				sub: this.clientId,
+				aud: this.options.clientAssertionAudience ?? endpoint,
+				jti: crypto.randomUUID(),
+				iat: now,
+				exp: now + 60,
+			},
+			key,
+			alg,
+			header,
 		);
-		request.headers.set("Authorization", `Basic ${encodedCredentials}`);
 	}
 }
 
