@@ -612,7 +612,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		if (!endpoint) throw new Error("UserInfo endpoint is not set.");
 
 		let tokenType = options.tokenType ?? (this.dpop ? "DPoP" : "Bearer");
-		let fetchFn = this.options.fetch ?? fetch;
+		let fetch = this.options.fetch ?? globalThis.fetch;
 		let dpop = tokenType.toLowerCase() === "dpop" ? this.dpop : undefined;
 		let nonceChanged = false;
 
@@ -626,7 +626,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			}
 			return await fetchUserInfo(endpoint.toString(), accessToken, {
 				fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
-					let response = await fetchFn(input, init);
+					let response = await fetch(input, init);
 					nonceChanged = dpop?.observe(endpoint.toString(), response) ?? false;
 					return response;
 				}) as typeof fetch,

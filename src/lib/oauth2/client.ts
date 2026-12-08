@@ -150,12 +150,12 @@ export class OAuth2Client {
 	}
 
 	private get fetch(): typeof fetch {
-		let fetchFn = this.options.fetch ?? fetch;
+		let fetch = this.options.fetch ?? globalThis.fetch;
 		let dpop = this.options.dpop;
-		if (!dpop) return fetchFn;
+		if (!dpop) return fetch;
 		// Remember the DPoP nonces servers send back.
 		return (async (input: RequestInfo | URL, init?: RequestInit) => {
-			let response = await fetchFn(input, init);
+			let response = await fetch(input, init);
 			let url = input instanceof Request ? input.url : input;
 			dpop.observe(url, response);
 			return response;
