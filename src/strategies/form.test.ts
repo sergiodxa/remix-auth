@@ -5,7 +5,7 @@ import {
 	FormStrategy,
 	InvalidRequestError,
 	type StandardSchemaV1,
-	ValidationError,
+	FormValidationError,
 } from "./form.js";
 
 /** A tiny Standard Schema for tests: requires the listed string fields. */
@@ -225,7 +225,7 @@ describe(FormStrategy.name, () => {
 			).resolves.toEqual({ email: "a@example.com", password: "p" });
 		});
 
-		test("throws ValidationError with the issues", async () => {
+		test("throws FormValidationError with the issues", async () => {
 			let callback = mock(async () => null);
 			let strategy = new FormStrategy(
 				{ schema: requireFields("email", "password") },
@@ -236,8 +236,8 @@ describe(FormStrategy.name, () => {
 				.authenticate(submit({ email: "a@example.com" }))
 				.catch((error: unknown) => error);
 
-			expect(error).toBeInstanceOf(ValidationError);
-			expect((error as ValidationError).fieldErrors()).toEqual({
+			expect(error).toBeInstanceOf(FormValidationError);
+			expect((error as FormValidationError).fieldErrors()).toEqual({
 				password: ["password is required"],
 			});
 			expect(callback).not.toHaveBeenCalled();

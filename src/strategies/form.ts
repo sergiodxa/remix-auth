@@ -72,7 +72,7 @@ export class FormStrategy<
 		if (!schema) return undefined;
 
 		let result = await schema["~standard"].validate(formToObject(form));
-		if (result.issues) throw new ValidationError(result.issues);
+		if (result.issues) throw new FormValidationError(result.issues);
 		return result.value;
 	}
 
@@ -100,7 +100,7 @@ export class FormStrategy<
 	 * @throws {BodyUsedError} If the request body was already consumed
 	 * @throws {InvalidRequestError} If the request is not a form submission
 	 * @throws {CSRFError} If the browser says the request came from another site
-	 * @throws {ValidationError} If the form doesn't match the schema
+	 * @throws {FormValidationError} If the form doesn't match the schema
 	 * @throws Appropriate error if authentication fails
 	 */
 	override async authenticate(request: Request): Promise<SessionData> {
@@ -193,12 +193,12 @@ function formToObject(form: FormData) {
  * Read `issues` to show the user what to fix.
  *
  * @example
- * if (error instanceof ValidationError) {
+ * if (error instanceof FormValidationError) {
  *   return data({ errors: error.fieldErrors() }, { status: 400 });
  * }
  */
-export class ValidationError extends Error {
-	override name = "ValidationError";
+export class FormValidationError extends Error {
+	override name = "FormValidationError";
 
 	constructor(public issues: ReadonlyArray<StandardSchemaV1.Issue>) {
 		super(issues[0]?.message ?? "The form is invalid.");
@@ -287,7 +287,7 @@ export namespace FormStrategy {
 		/**
 		 * A Standard Schema (`remix/data-schema`, Zod, Valibot, ArkType...) to
 		 * validate the form with. The callback receives the validated output as
-		 * `data`, and a form that doesn't match throws a `ValidationError`.
+		 * `data`, and a form that doesn't match throws a `FormValidationError`.
 		 *
 		 * The form is turned into an object first: a field that appears once is
 		 * a string (or File), one that appears more than once is an array.

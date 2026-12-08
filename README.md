@@ -659,12 +659,12 @@ Answer a `CSRFError` with a 403.
 
 ### Validate the form with a schema
 
-Pass any [Standard Schema](https://standardschema.dev) (`remix/data-schema`, Zod, Valibot, ArkType...) as `schema`, and the callback receives the validated, typed output as `data`. A form that doesn't match throws a `ValidationError` before your callback runs, with the `issues` and a `fieldErrors()` helper. The form is turned into an object first: a field that appears once is a string (or a `File`), one that appears more than once is an array.
+Pass any [Standard Schema](https://standardschema.dev) (`remix/data-schema`, Zod, Valibot, ArkType...) as `schema`, and the callback receives the validated, typed output as `data`. A form that doesn't match throws a `FormValidationError` before your callback runs, with the `issues` and a `fieldErrors()` helper. The form is turned into an object first: a field that appears once is a string (or a `File`), one that appears more than once is an array.
 
 ```ts
 import { object, string } from "remix/data-schema";
 import { email, minLength } from "remix/data-schema/checks";
-import { FormStrategy, ValidationError } from "remix-auth/form";
+import { FormStrategy, FormValidationError } from "remix-auth/form";
 
 let strategy = new FormStrategy(
 	{
@@ -680,7 +680,7 @@ export async function action({ request }: Route.ActionArgs) {
 	try {
 		return await authenticator.authenticate("user-pass", request);
 	} catch (error) {
-		if (error instanceof ValidationError) {
+		if (error instanceof FormValidationError) {
 			return data({ errors: error.fieldErrors() }, { status: 400 });
 		}
 		throw error;
