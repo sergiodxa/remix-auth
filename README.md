@@ -657,12 +657,12 @@ new FormStrategy({ csrf: false }, verify);
 
 Answer a `CSRFError` with a 403.
 
-### Skip cloning the request
+### Consume the request body
 
-`FormStrategy` reads the form from a clone of the request, so you can still read the body after `authenticate`. That keeps a second copy of the body in memory. If you don't need the body afterwards (the callback gets `form`), set `cloneRequest: false`, which helps with large forms such as file uploads.
+`FormStrategy` reads the form from a clone of the request, so you can still read the body after `authenticate`. That keeps a second copy of the body in memory. If you don't need the body afterwards (the callback gets `form`), set `consumeBody: true` to read the request itself, which helps with large forms such as file uploads.
 
 ```ts
-new FormStrategy({ cloneRequest: false }, async ({ form }) => {
+new FormStrategy({ consumeBody: true }, async ({ form }) => {
 	// ...
 });
 ```
