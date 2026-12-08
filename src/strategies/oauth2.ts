@@ -209,7 +209,15 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 
 		let tokens = await this.validateAuthorizationCode(code, codeVerifier);
 
-		return await this.callback({ request, tokens });
+		// The state cookie is single-use, give the app a header to delete it.
+		let headers = new Headers();
+		let deleteCookie = store.toDeleteCookie(
+			stateFromURL as State,
+			this.cookieOptions,
+		);
+		if (deleteCookie) headers.append("Set-Cookie", deleteCookie.toString());
+
+		return await this.callback({ request, tokens, headers });
 	}
 
 	protected async createAuthorizationURL(scopes?: string | string[]) {
@@ -405,6 +413,16 @@ export namespace OAuth2Strategy {
 		request: Request;
 		/** The OAuth2 tokens retrieved from the identity provider */
 		tokens: OAuth2Tokens;
+		/**
+		 * Headers to add to the response you send after the callback. They
+		 * delete the cookie that stored the state of this flow.
+		 *
+		 * @example
+		 * new OAuth2Strategy(options, async ({ tokens, headers }) => {
+		 *   return { user: await getUser(tokens), headers };
+		 * });
+		 */
+		headers: Headers;
 	}
 
 	export interface ConstructorOptions

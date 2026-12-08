@@ -70,6 +70,12 @@ export class StateStore {
 	 */
 	codeVerifier: CodeVerifier | undefined;
 
+	/**
+	 * The name of the cookie each state was read from, filled by
+	 * `fromRequest`, so the cookie can be deleted once the flow completes.
+	 */
+	cookieNames = new Map<State, string>();
+
 	constructor(params = new URLSearchParams()) {
 		for (let [key, value] of params) {
 			// Skip anything that isn't a state and code verifier pair, such as a
@@ -206,6 +212,7 @@ export class StateStore {
 		let cookie = new Cookie(request.headers.get("cookie") ?? "");
 
 		let params = new URLSearchParams();
+		let cookieNames = new Map<State, string>();
 
 		for (let name of cookie.names) {
 			if (!pattern.test(name)) continue;
@@ -213,10 +220,45 @@ export class StateStore {
 			if (!value) continue;
 			for (let [key, item] of new URLSearchParams(value)) {
 				params.append(key, item);
+				if (key !== "state") cookieNames.set(key as State, name);
 			}
 		}
 
-		return new StateStore(params);
+		let store = new StateStore(params);
+		store.cookieNames = cookieNames;
+		return store;
+	}
+
+	/**
+	 * Create a `Set-Cookie` header that deletes the cookie holding `state`, or
+	 * undefined if the state was not read from a cookie.
+	 *
+	 * The attributes match the ones used by {@link StateStore.toSetCookie}, so
+	 * the browser treats it as the same cookie.
+	 */
+	toDeleteCookie(state: State, options: Omit<SetCookieInit, "value"> = {}) {
+		let name = this.cookieNames.get(state);
+		if (!name) return undefined;
+
+		let header = new SetCookie({
+			httpOnly: true,
+			path: "/",
+			sameSite: "Lax",
+			secure: true,
+			...options,
+			name,
+			value: "",
+			maxAge: 0,
+			expires: new Date(0),
+		});
+
+		if (name.startsWith("__Host-")) {
+			header.secure = true;
+			header.path = "/";
+			header.domain = undefined;
+		}
+
+		return header;
 	}
 }
 
