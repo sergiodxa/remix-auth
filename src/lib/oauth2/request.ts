@@ -50,39 +50,42 @@ function formUrlEncode(value: string): string {
 export async function sendTokenRequest(
 	request: Request,
 ): Promise<OAuth2Tokens> {
-	let response: Response;
-	try {
-		response = await fetch(request);
-	} catch (e) {
-		throw new OAuth2FetchError(e);
-	}
+	let response = await iife(async () => {
+		try {
+			return await fetch(request);
+		} catch (e) {
+			throw new OAuth2FetchError(e);
+		}
+	});
 
 	if (response.status === 400 || response.status === 401) {
-		let data: unknown;
-		try {
-			data = await response.json();
-		} catch {
-			throw new UnexpectedResponseError(response.status);
-		}
+		let data: unknown = await iife(async () => {
+			try {
+				return await response.json();
+			} catch {
+				throw new UnexpectedResponseError(response.status);
+			}
+		});
 		if (typeof data !== "object" || data === null) {
 			throw new UnexpectedErrorResponseBodyError(response.status, data);
 		}
-		let error: OAuth2RequestError;
-		try {
-			error = createOAuth2RequestError(data);
-		} catch {
-			throw new UnexpectedErrorResponseBodyError(response.status, data);
-		}
-		throw error;
+		throw iife(() => {
+			try {
+				return createOAuth2RequestError(data);
+			} catch {
+				return new UnexpectedErrorResponseBodyError(response.status, data);
+			}
+		});
 	}
 
 	if (response.status === 200) {
-		let data: unknown;
-		try {
-			data = await response.json();
-		} catch {
-			throw new UnexpectedResponseError(response.status);
-		}
+		let data: unknown = await iife(async () => {
+			try {
+				return await response.json();
+			} catch {
+				throw new UnexpectedResponseError(response.status);
+			}
+		});
 		if (typeof data !== "object" || data === null) {
 			throw new UnexpectedErrorResponseBodyError(response.status, data);
 		}
@@ -109,30 +112,32 @@ export async function sendTokenRequest(
 export async function sendTokenRevocationRequest(
 	request: Request,
 ): Promise<void> {
-	let response: Response;
-	try {
-		response = await fetch(request);
-	} catch (e) {
-		throw new OAuth2FetchError(e);
-	}
+	let response = await iife(async () => {
+		try {
+			return await fetch(request);
+		} catch (e) {
+			throw new OAuth2FetchError(e);
+		}
+	});
 
 	if (response.status === 400 || response.status === 401) {
-		let data: unknown;
-		try {
-			data = await response.json();
-		} catch {
-			throw new UnexpectedErrorResponseBodyError(response.status, null);
-		}
+		let data: unknown = await iife(async () => {
+			try {
+				return await response.json();
+			} catch {
+				throw new UnexpectedErrorResponseBodyError(response.status, null);
+			}
+		});
 		if (typeof data !== "object" || data === null) {
 			throw new UnexpectedErrorResponseBodyError(response.status, data);
 		}
-		let error: OAuth2RequestError;
-		try {
-			error = createOAuth2RequestError(data);
-		} catch {
-			throw new UnexpectedErrorResponseBodyError(response.status, data);
-		}
-		throw error;
+		throw iife(() => {
+			try {
+				return createOAuth2RequestError(data);
+			} catch {
+				return new UnexpectedErrorResponseBodyError(response.status, data);
+			}
+		});
 	}
 
 	if (response.status === 200) {
