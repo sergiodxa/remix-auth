@@ -1,6 +1,7 @@
 /**
  * Minimal JSON Web Token helpers built on Web Crypto.
  */
+
 import { iife } from "@sdxc/iife";
 
 /**
