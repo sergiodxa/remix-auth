@@ -20,7 +20,12 @@ import {
 	type IDTokenClaims,
 	OAuth2DiscoveryError,
 	fetchMetadata,
+	JWKSError,
+	RemoteJWKSet,
+	decodeJWT,
+	importHMACSecret,
 	validateIDTokenClaims,
+	verifyJWTSignature,
 	generateCodeVerifier,
 	generateState,
 } from "../lib/oauth2/index.js";
@@ -29,6 +34,7 @@ type URLConstructor = ConstructorParameters<typeof URL>[0];
 
 export {
 	IDTokenValidationError,
+	JWKSError,
 	OAuth2DiscoveryError,
 	OAuth2FetchError,
 	OAuth2RequestError,
@@ -267,6 +273,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		);
 
 		if (tokens.hasIdToken()) {
+			await this.verifyIDTokenSignature(tokens.idToken());
 			validateIDTokenClaims(tokens.idToken(), {
 				clientId: this.options.clientId,
 				issuer: this.options.issuer,
@@ -281,6 +288,67 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		if (deleteCookie) headers.append("Set-Cookie", deleteCookie.toString());
 
 		return await this.callback({ request, tokens, headers });
+	}
+
+	private jwks: RemoteJWKSet | undefined;
+
+	/**
+	 * Verify the signature of an ID token. HMAC (HS*) tokens are checked with
+	 * the client secret, others with the provider keys at `jwksURI`. Without a
+	 * `jwksURI` asymmetric signatures are not checked, which OIDC allows for
+	 * ID tokens received from the token endpoint over TLS.
+	 */
+	protected async verifyIDTokenSignature(idToken: string) {
+		let jwt: ReturnType<typeof decodeJWT>;
+		try {
+			jwt = decodeJWT(idToken);
+		} catch (error) {
+			throw new IDTokenValidationError("The ID token can't be decoded.", {
+				cause: error,
+			});
+		}
+
+		let alg = jwt.header.alg;
+		if (typeof alg !== "string" || alg === "none") {
+			throw new IDTokenValidationError("The ID token is not signed.");
+		}
+
+		let allowed = this.options.idTokenSigningAlgorithms;
+		if (allowed && !allowed.includes(alg)) {
+			throw new IDTokenValidationError(
+				`The ID token is signed with ${alg}, which is not allowed.`,
+			);
+		}
+
+		let key: CryptoKey;
+		try {
+			if (alg.startsWith("HS")) {
+				if (this.options.clientSecret === null) {
+					throw new IDTokenValidationError(
+						`The ID token is signed with ${alg}, but there's no client secret to verify it.`,
+					);
+				}
+				key = await importHMACSecret(this.options.clientSecret, alg);
+			} else {
+				if (!this.options.jwksURI) return;
+				this.jwks ??= new RemoteJWKSet(this.options.jwksURI.toString(), {
+					fetch: this.options.fetch,
+					timeout: this.options.timeout,
+				});
+				key = await this.jwks.getKey(jwt.header);
+			}
+		} catch (error) {
+			if (error instanceof IDTokenValidationError) throw error;
+			if (error instanceof JWKSError) throw error;
+			throw new IDTokenValidationError(
+				"The ID token signing key can't be used.",
+				{ cause: error },
+			);
+		}
+
+		if (!(await verifyJWTSignature(jwt, key))) {
+			throw new IDTokenValidationError("The ID token signature is invalid.");
+		}
 	}
 
 	protected async createAuthorizationURL(scopes?: string | string[]) {
@@ -449,6 +517,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 				authorizationEndpoint: metadata.authorization_endpoint,
 				tokenEndpoint: metadata.token_endpoint,
 				tokenRevocationEndpoint: metadata.revocation_endpoint,
+				jwksURI: metadata.jwks_uri,
 				// Always default to S256, even when the provider only lists plain:
 				// downgrading silently would weaken PKCE. Pass codeChallengeMethod
 				// to opt into plain for such a provider.
@@ -645,6 +714,21 @@ export namespace OAuth2Strategy {
 		 * @default 30
 		 */
 		clockTolerance?: number;
+
+		/**
+		 * The URL of the provider's JSON Web Key Set. When set, the signature of
+		 * the ID token is verified with those keys. `discover` sets it from the
+		 * provider's `jwks_uri`.
+		 */
+		jwksURI?: URLConstructor;
+
+		/**
+		 * The JWS algorithms accepted for ID token signatures. By default any
+		 * supported algorithm except `none` is accepted: RS256, RS384, RS512,
+		 * PS256, PS384, PS512, ES256, ES384, ES512, EdDSA, and HS256, HS384,
+		 * HS512 with the client secret.
+		 */
+		idTokenSigningAlgorithms?: string[];
 	}
 
 	/**
