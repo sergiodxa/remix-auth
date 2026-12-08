@@ -5,6 +5,7 @@
  * (`crypto.subtle`), so `createAuthorizationURLWithPKCE` is async.
  */
 
+import { isRecord } from "../guards.js";
 import {
 	type Fetch,
 	type FetchOptions,
@@ -309,12 +310,7 @@ export class OAuth2Client {
 			body,
 		);
 		let data = await sendJSONRequest(request, this.fetch, "device_code");
-		for (let field of ["device_code", "user_code", "verification_uri"]) {
-			if (typeof (data as Record<string, unknown>)[field] !== "string") {
-				throw new Error(`Missing or invalid '${field}' field`);
-			}
-		}
-		return data as DeviceAuthorization;
+		return parseDeviceAuthorization(data);
 	}
 
 	async revokeToken(
@@ -553,4 +549,50 @@ function isStringArray(value: unknown): value is string[] {
 
 function invalidField(key: string): Error {
 	return new Error(`Invalid '${key}' field in the introspection response`);
+}
+
+/**
+ * Check a device authorization response (RFC 8628 section 3.2) field by
+ * field: the codes, `verification_uri` and `expires_in` are required, and
+ * the optional fields must have their types when present.
+ */
+function parseDeviceAuthorization(data: object): DeviceAuthorization {
+	if (!isRecord(data)) throw missingField("device_code");
+	let {
+		device_code: deviceCode,
+		user_code: userCode,
+		verification_uri: verificationURI,
+		verification_uri_complete: verificationURIComplete,
+		expires_in: expiresIn,
+		interval,
+	} = data;
+
+	if (typeof deviceCode !== "string") throw missingField("device_code");
+	if (typeof userCode !== "string") throw missingField("user_code");
+	if (typeof verificationURI !== "string") {
+		throw missingField("verification_uri");
+	}
+	if (typeof expiresIn !== "number") throw missingField("expires_in");
+
+	let result: DeviceAuthorization = {
+		device_code: deviceCode,
+		user_code: userCode,
+		verification_uri: verificationURI,
+		expires_in: expiresIn,
+	};
+	if (verificationURIComplete !== undefined) {
+		if (typeof verificationURIComplete !== "string") {
+			throw missingField("verification_uri_complete");
+		}
+		result.verification_uri_complete = verificationURIComplete;
+	}
+	if (interval !== undefined) {
+		if (typeof interval !== "number") throw missingField("interval");
+		result.interval = interval;
+	}
+	return result;
+}
+
+function missingField(name: string): Error {
+	return new Error(`Missing or invalid '${name}' field`);
 }

@@ -1061,16 +1061,20 @@ function pickTokenEndpointAuthMethod(
 
 function sleep(ms: number, signal?: AbortSignal) {
 	return new Promise<void>((resolve, reject) => {
-		signal?.throwIfAborted();
+		if (!signal) {
+			setTimeout(resolve, ms);
+			return;
+		}
+		signal.throwIfAborted();
+		let onAbort = () => {
+			clearTimeout(timer);
+			reject(signal.reason);
+		};
 		let timer = setTimeout(() => {
-			signal?.removeEventListener("abort", onAbort);
+			signal.removeEventListener("abort", onAbort);
 			resolve();
 		}, ms);
-		function onAbort() {
-			clearTimeout(timer);
-			reject(signal!.reason);
-		}
-		signal?.addEventListener("abort", onAbort, { once: true });
+		signal.addEventListener("abort", onAbort, { once: true });
 	});
 }
 

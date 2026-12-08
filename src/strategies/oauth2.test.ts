@@ -1238,6 +1238,23 @@ describe(OAuth2Strategy.name, () => {
 			expect(body?.get("scope")).toBe(options.scopes.join(" "));
 		});
 
+		test("rejects a device authorization without expires_in", async () => {
+			server.use(
+				http.post("https://example.app/device", () =>
+					HttpResponse.json({
+						device_code: "device",
+						user_code: "ABCD-EFGH",
+						verification_uri: "https://example.app/activate",
+					}),
+				),
+			);
+
+			let strategy = new OAuth2Strategy(deviceOptions, verify);
+			await expect(strategy.requestDeviceAuthorization()).rejects.toThrow(
+				"Missing or invalid 'expires_in' field",
+			);
+		});
+
 		test("waits until the user approves, slowing down when asked", async () => {
 			let answers = ["authorization_pending", "slow_down", null];
 			let bodies: URLSearchParams[] = [];
