@@ -355,8 +355,8 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		}
 
 		// Fetch the metadata from the issuer and validate it
-		let fetchFn = options.fetch ?? fetch;
-		let response = await fetchFn(url, {
+		let fetch = options.fetch ?? globalThis.fetch;
+		let response = await fetch(url, {
 			headers: { Accept: "application/json" },
 			signal: createTimeoutSignal(options.timeout),
 		});
