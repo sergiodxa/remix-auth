@@ -21,6 +21,7 @@ export interface AuthorizationServerMetadata {
 	revocation_endpoint?: string;
 	jwks_uri?: string;
 	userinfo_endpoint?: string;
+	end_session_endpoint?: string;
 	code_challenge_methods_supported?: string[];
 	token_endpoint_auth_methods_supported?: string[];
 	authorization_response_iss_parameter_supported?: boolean;
@@ -99,6 +100,7 @@ function validateMetadata(
 		revocation_endpoint: endpoint(raw, "revocation_endpoint"),
 		jwks_uri: endpoint(raw, "jwks_uri"),
 		userinfo_endpoint: endpoint(raw, "userinfo_endpoint"),
+		end_session_endpoint: endpoint(raw, "end_session_endpoint"),
 		code_challenge_methods_supported: stringArray(
 			raw,
 			"code_challenge_methods_supported",

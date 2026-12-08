@@ -270,6 +270,8 @@ export async function loader({ request, params }: Route.LoaderArgs) {
 
 Because you're in charge of keeping the user data after login, how you handle the logout will depend on that. You can simply remove the user data from the session, or you can create a new session, or you can even invalidate the session.
 
+If you also want to end the user's session at an OpenID Connect provider, set `endSessionEndpoint` (`discover` sets it from `end_session_endpoint`) and redirect to `strategy.logoutURL({ idTokenHint, postLogoutRedirectURI })` after destroying your session.
+
 ```ts
 export async function action({ request }: Route.ActionArgs) {
 	let session = await sessionStorage.getSession(request.headers.get("cookie"));
