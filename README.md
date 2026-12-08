@@ -372,6 +372,22 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 If you don't, the cookie expires on its own after five minutes.
 
+### Receive the OAuth2 callback with `form_post`
+
+Set `responseMode: "form_post"` to ask the provider to send the authorization response in the body of a POST request instead of the query string, so the code never shows up in URLs, logs or the `Referer` header. Handle the callback in an `action`.
+
+```ts
+new OAuth2Strategy({ ...options, responseMode: "form_post" }, verify);
+
+// app/routes/auth.callback.tsx
+export async function action({ request }: Route.ActionArgs) {
+	let user = await authenticator.authenticate("provider", request);
+	// ...
+}
+```
+
+Because the provider sends that POST from another site, the state cookie defaults to `SameSite=None` in this mode. Browsers don't attach `Lax` cookies to cross-site POST requests.
+
 ### Create a strategy
 
 All strategies extend the `Strategy` abstract class exported by Remix Auth. You can create your own strategies by extending this class and implementing the `authenticate` method.
