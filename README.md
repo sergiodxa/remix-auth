@@ -388,6 +388,23 @@ export async function action({ request }: Route.ActionArgs) {
 
 Because the provider sends that POST from another site, the state cookie defaults to `SameSite=None` in this mode. Browsers don't attach `Lax` cookies to cross-site POST requests.
 
+### Defend against mix-up attacks with the `iss` parameter
+
+When you use more than one provider, a malicious one could try to get your app to send it a code issued by another one (a mix-up attack). Providers that support RFC 9207 add an `iss` parameter to the authorization response. Set `issuer` and `requireIssuerParameter` so the strategy checks it before using the code.
+
+```ts
+new OAuth2Strategy(
+	{
+		...options,
+		issuer: "https://idp.example.com",
+		requireIssuerParameter: true,
+	},
+	verify,
+);
+```
+
+`OAuth2Strategy.discover` sets both from the provider metadata.
+
 ### Create a strategy
 
 All strategies extend the `Strategy` abstract class exported by Remix Auth. You can create your own strategies by extending this class and implementing the `authenticate` method.
