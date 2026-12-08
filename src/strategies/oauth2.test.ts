@@ -1175,6 +1175,40 @@ describe(OAuth2Strategy.name, () => {
 		});
 	});
 
+	test("exchanges a token (RFC 8693)", async () => {
+		let body: URLSearchParams | undefined;
+		server.use(
+			http.post(options.tokenEndpoint, async ({ request }) => {
+				body = new URLSearchParams(await request.text());
+				return HttpResponse.json({
+					access_token: "exchanged",
+					issued_token_type: OAuth2Strategy.TokenType.AccessToken,
+					token_type: "Bearer",
+				});
+			}),
+		);
+
+		let strategy = new OAuth2Strategy(options, verify);
+		let tokens = await strategy.exchangeToken({
+			subjectToken: "user-token",
+			subjectTokenType: OAuth2Strategy.TokenType.AccessToken,
+			actorToken: "service-token",
+			audience: "https://downstream.example",
+			scopes: ["read"],
+		});
+
+		expect(tokens.accessToken()).toBe("exchanged");
+		expect(Object.fromEntries(body!)).toEqual({
+			grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+			subject_token: "user-token",
+			subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
+			actor_token: "service-token",
+			actor_token_type: "urn:ietf:params:oauth:token-type:access_token",
+			audience: "https://downstream.example",
+			scope: "read",
+		});
+	});
+
 	test("calls verify with the tokens and request", async () => {
 		let strategy = new OAuth2Strategy<User>(options, verify);
 
