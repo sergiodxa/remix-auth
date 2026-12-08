@@ -659,7 +659,7 @@ Answer a `CSRFError` with a 403.
 
 ### Validate the form with a schema
 
-Pass any [Standard Schema](https://standardschema.dev) (Zod, Valibot, ArkType...) as `schema`, and the callback receives the validated, typed output as `data`. A form that doesn't match throws a `ValidationError` before your callback runs, with the `issues` and a `fieldErrors()` helper. The form is turned into an object first: a field that appears once is a string (or a `File`), one that appears more than once is an array.
+Pass any [Standard Schema](https://standardschema.dev) (`remix/data-schema`, Zod, Valibot, ArkType...) as `schema`, and the callback receives the validated, typed output as `data`. A form that doesn't match throws a `ValidationError` before your callback runs, with the `issues` and a `fieldErrors()` helper. The form is turned into an object first: a field that appears once is a string (or a `File`), one that appears more than once is an array.
 
 ```ts
 import { z } from "zod";

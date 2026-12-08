@@ -285,9 +285,9 @@ export namespace FormStrategy {
 
 	export interface ConstructorOptions<Schema extends StandardSchemaV1 = never> {
 		/**
-		 * A Standard Schema (Zod, Valibot, ArkType...) to validate the form
-		 * with. The callback receives the validated output as `data`, and a
-		 * form that doesn't match throws a `ValidationError`.
+		 * A Standard Schema (`remix/data-schema`, Zod, Valibot, ArkType...) to
+		 * validate the form with. The callback receives the validated output as
+		 * `data`, and a form that doesn't match throws a `ValidationError`.
 		 *
 		 * The form is turned into an object first: a field that appears once is
 		 * a string (or File), one that appears more than once is an array.

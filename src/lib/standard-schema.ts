@@ -1,8 +1,8 @@
 /**
  * The Standard Schema interface, copied from
  * https://github.com/standard-schema/standard-schema (MIT), as its authors
- * recommend, so no dependency is needed. Zod, Valibot, ArkType and others
- * implement it.
+ * recommend, so no dependency is needed. `remix/data-schema`, Zod, Valibot,
+ * ArkType and others implement it.
  */
 
 /** The Standard Schema interface. */
