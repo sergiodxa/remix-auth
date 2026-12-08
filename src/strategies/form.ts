@@ -1,17 +1,21 @@
+import type { StandardSchemaV1 } from "../lib/standard-schema.js";
 import { Strategy } from "../strategy.js";
+
+export type { StandardSchemaV1 };
 
 /**
  * A strategy for authenticating users based on form data submitted in a
  * request.
  *
  * @template SessionData - The type of data to be stored in the session upon successful authentication.
+ * @template Schema - The Standard Schema that validates the form, if any.
  * @extends Strategy
  */
-export class FormStrategy<SessionData> extends Strategy<
+export class FormStrategy<
 	SessionData,
-	FormStrategy.CallbackOptions
-> {
-	protected options: FormStrategy.ConstructorOptions;
+	Schema extends StandardSchemaV1 = never,
+> extends Strategy<SessionData, FormStrategy.CallbackOptions<Schema>> {
+	protected options: FormStrategy.ConstructorOptions<Schema>;
 
 	/**
 	 * @param callback Receives the form data and returns the session data
@@ -19,18 +23,19 @@ export class FormStrategy<SessionData> extends Strategy<
 	constructor(
 		callback: Strategy.CallbackFunction<
 			SessionData,
-			FormStrategy.CallbackOptions
+			FormStrategy.CallbackOptions<Schema>
 		>,
 	);
 	/**
-	 * @param options Options for the strategy, such as CSRF protection
+	 * @param options Options for the strategy, such as CSRF protection or a
+	 * schema to validate the form with
 	 * @param callback Receives the form data and returns the session data
 	 */
 	constructor(
-		options: FormStrategy.ConstructorOptions,
+		options: FormStrategy.ConstructorOptions<Schema>,
 		callback: Strategy.CallbackFunction<
 			SessionData,
-			FormStrategy.CallbackOptions
+			FormStrategy.CallbackOptions<Schema>
 		>,
 	);
 	constructor(
@@ -38,14 +43,14 @@ export class FormStrategy<SessionData> extends Strategy<
 			| [
 					callback: Strategy.CallbackFunction<
 						SessionData,
-						FormStrategy.CallbackOptions
+						FormStrategy.CallbackOptions<Schema>
 					>,
 			  ]
 			| [
-					options: FormStrategy.ConstructorOptions,
+					options: FormStrategy.ConstructorOptions<Schema>,
 					callback: Strategy.CallbackFunction<
 						SessionData,
-						FormStrategy.CallbackOptions
+						FormStrategy.CallbackOptions<Schema>
 					>,
 			  ]
 	) {
@@ -56,6 +61,19 @@ export class FormStrategy<SessionData> extends Strategy<
 			super(args[1]);
 			this.options = args[0];
 		}
+	}
+
+	/**
+	 * Validate the form with the configured schema. The form is turned into
+	 * an object first, with an array for fields that appear more than once.
+	 */
+	protected async validate(form: FormData): Promise<unknown> {
+		let schema = this.options.schema;
+		if (!schema) return undefined;
+
+		let result = await schema["~standard"].validate(formToObject(form));
+		if (result.issues) throw new ValidationError(result.issues);
+		return result.value;
 	}
 
 	/**
@@ -82,13 +100,19 @@ export class FormStrategy<SessionData> extends Strategy<
 	 * @throws {BodyUsedError} If the request body was already consumed
 	 * @throws {InvalidRequestError} If the request is not a form submission
 	 * @throws {CSRFError} If the browser says the request came from another site
+	 * @throws {ValidationError} If the form doesn't match the schema
 	 * @throws Appropriate error if authentication fails
 	 */
 	override async authenticate(request: Request): Promise<SessionData> {
 		this.checkSecFetchSite(request);
 		if (request.bodyUsed) throw new BodyUsedError();
 		let form = await readForm(request.clone());
-		return await this.callback({ form, request });
+		let data = await this.validate(form);
+		return await this.callback({
+			form,
+			request,
+			data,
+		} as FormStrategy.CallbackOptions<Schema>);
 	}
 }
 
@@ -143,6 +167,53 @@ async function readForm(request: Request): Promise<FormData> {
 		throw new InvalidRequestError("The request body is not valid form data.", {
 			cause: error,
 		});
+	}
+}
+
+/**
+ * Turn form data into an object: a field that appears once becomes a value,
+ * one that appears more than once becomes an array of values.
+ */
+function formToObject(form: FormData) {
+	let object: Record<string, FormDataEntryValue | FormDataEntryValue[]> = {};
+	for (let key of new Set(form.keys())) {
+		let values = form.getAll(key);
+		object[key] = values.length === 1 ? values[0]! : values;
+	}
+	return object;
+}
+
+/**
+ * Thrown by FormStrategy when the form doesn't pass the schema validation.
+ * Read `issues` to show the user what to fix.
+ *
+ * @example
+ * if (error instanceof ValidationError) {
+ *   return data({ errors: error.fieldErrors() }, { status: 400 });
+ * }
+ */
+export class ValidationError extends Error {
+	override name = "ValidationError";
+
+	constructor(public issues: ReadonlyArray<StandardSchemaV1.Issue>) {
+		super(issues[0]?.message ?? "The form is invalid.");
+	}
+
+	/**
+	 * The issue messages grouped by the name of the field they belong to.
+	 * Issues without a path are under `""`.
+	 */
+	fieldErrors(): Record<string, string[]> {
+		let errors: Record<string, string[]> = {};
+		for (let issue of this.issues) {
+			let segment = issue.path?.[0];
+			let key =
+				segment === undefined
+					? ""
+					: String(typeof segment === "object" ? segment.key : segment);
+			(errors[key] ??= []).push(issue.message);
+		}
+		return errors;
 	}
 }
 
@@ -207,7 +278,17 @@ export namespace FormStrategy {
 	export type SecFetchSite =
 		"same-origin" | "same-site" | "cross-site" | "none";
 
-	export interface ConstructorOptions {
+	export interface ConstructorOptions<Schema extends StandardSchemaV1 = never> {
+		/**
+		 * A Standard Schema (Zod, Valibot, ArkType...) to validate the form
+		 * with. The callback receives the validated output as `data`, and a
+		 * form that doesn't match throws a `ValidationError`.
+		 *
+		 * The form is turned into an object first: a field that appears once is
+		 * a string (or File), one that appears more than once is an array.
+		 */
+		schema?: Schema;
+
 		/**
 		 * Reject forms submitted from other sites, using the `Sec-Fetch-Site`
 		 * header browsers send. Requests without the header, from older
@@ -225,9 +306,19 @@ export namespace FormStrategy {
 	}
 
 	/**
-	 * Options that are passed to the callback function.
+	 * Options that are passed to the callback function. With a schema, they
+	 * include the validated `data`.
 	 */
-	export interface CallbackOptions {
+	export type CallbackOptions<Schema extends StandardSchemaV1 = never> =
+		BaseCallbackOptions &
+			([Schema] extends [never]
+				? unknown
+				: {
+						/** The form, validated and transformed by the schema. */
+						data: StandardSchemaV1.InferOutput<Schema>;
+					});
+
+	export interface BaseCallbackOptions {
 		/**
 		 * The parsed form data from the request.
 		 *

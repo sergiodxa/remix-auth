@@ -4,7 +4,33 @@ import {
 	CSRFError,
 	FormStrategy,
 	InvalidRequestError,
+	type StandardSchemaV1,
+	ValidationError,
 } from "./form.js";
+
+/** A tiny Standard Schema for tests: requires the listed string fields. */
+function requireFields<const Keys extends string>(
+	...keys: Keys[]
+): StandardSchemaV1<unknown, Record<Keys, string>> {
+	return {
+		"~standard": {
+			version: 1,
+			vendor: "test",
+			async validate(value) {
+				let object = value as Record<string, unknown>;
+				let issues = keys
+					.filter((key) => typeof object[key] !== "string" || !object[key])
+					.map((key) => ({ message: `${key} is required`, path: [key] }));
+				if (issues.length > 0) return { issues };
+				return {
+					value: Object.fromEntries(
+						keys.map((key) => [key, object[key]]),
+					) as Record<Keys, string>,
+				};
+			},
+		},
+	};
+}
 
 describe(FormStrategy.name, () => {
 	test("authenticates with form data and request", async () => {
@@ -169,6 +195,85 @@ describe(FormStrategy.name, () => {
 			);
 			await expect(strategy.authenticate(submit("cross-site"))).resolves.toBe(
 				"a",
+			);
+		});
+	});
+
+	describe("schema", () => {
+		function submit(body: Record<string, string> | URLSearchParams) {
+			return new Request("https://example.com/login", {
+				method: "POST",
+				body: new URLSearchParams(body),
+			});
+		}
+
+		test("passes the validated data to the callback", async () => {
+			let strategy = new FormStrategy(
+				{ schema: requireFields("email", "password") },
+				async ({ data, form }) => {
+					// The data is typed from the schema output.
+					let email: string = data.email;
+					expect(form.get("extra")).toBe("ignored");
+					return { email, password: data.password };
+				},
+			);
+
+			await expect(
+				strategy.authenticate(
+					submit({ email: "a@example.com", password: "p", extra: "ignored" }),
+				),
+			).resolves.toEqual({ email: "a@example.com", password: "p" });
+		});
+
+		test("throws ValidationError with the issues", async () => {
+			let callback = mock(async () => null);
+			let strategy = new FormStrategy(
+				{ schema: requireFields("email", "password") },
+				callback,
+			);
+
+			let error = await strategy
+				.authenticate(submit({ email: "a@example.com" }))
+				.catch((error: unknown) => error);
+
+			expect(error).toBeInstanceOf(ValidationError);
+			expect((error as ValidationError).fieldErrors()).toEqual({
+				password: ["password is required"],
+			});
+			expect(callback).not.toHaveBeenCalled();
+		});
+
+		test("repeated fields become arrays", async () => {
+			let received: unknown;
+			let schema: StandardSchemaV1<unknown, unknown> = {
+				"~standard": {
+					version: 1,
+					vendor: "test",
+					validate: (value) => {
+						received = value;
+						return { value };
+					},
+				},
+			};
+			let strategy = new FormStrategy({ schema }, async () => null);
+
+			let body = new URLSearchParams([
+				["role", "a"],
+				["role", "b"],
+				["name", "n"],
+			]);
+			await strategy.authenticate(submit(body));
+
+			expect(received).toEqual({ role: ["a", "b"], name: "n" });
+		});
+
+		test("without a schema the callback has no data", async () => {
+			let strategy = new FormStrategy(async (options) => {
+				// @ts-expect-error - data only exists with a schema
+				return options.data;
+			});
+			await expect(strategy.authenticate(submit({ a: "b" }))).resolves.toBe(
+				undefined,
 			);
 		});
 	});

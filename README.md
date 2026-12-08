@@ -657,6 +657,36 @@ new FormStrategy({ csrf: false }, verify);
 
 Answer a `CSRFError` with a 403.
 
+### Validate the form with a schema
+
+Pass any [Standard Schema](https://standardschema.dev) (Zod, Valibot, ArkType...) as `schema`, and the callback receives the validated, typed output as `data`. A form that doesn't match throws a `ValidationError` before your callback runs, with the `issues` and a `fieldErrors()` helper. The form is turned into an object first: a field that appears once is a string (or a `File`), one that appears more than once is an array.
+
+```ts
+import { z } from "zod";
+import { FormStrategy, ValidationError } from "remix-auth/form";
+
+let strategy = new FormStrategy(
+	{
+		schema: z.object({
+			email: z.string().email(),
+			password: z.string().min(8),
+		}),
+	},
+	async ({ data }) => await login(data.email, data.password),
+);
+
+export async function action({ request }: Route.ActionArgs) {
+	try {
+		return await authenticator.authenticate("user-pass", request);
+	} catch (error) {
+		if (error instanceof ValidationError) {
+			return data({ errors: error.fieldErrors() }, { status: 400 });
+		}
+		throw error;
+	}
+}
+```
+
 ### Create a strategy
 
 All strategies extend the `Strategy` abstract class exported by Remix Auth. You can create your own strategies by extending this class and implementing the `authenticate` method.
