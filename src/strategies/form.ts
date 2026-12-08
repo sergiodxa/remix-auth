@@ -46,7 +46,8 @@ async function readForm(request: Request): Promise<FormData> {
 	}
 
 	let contentType = request.headers.get("Content-Type") ?? "";
-	let mediaType = contentType.split(";")[0]!.trim().toLowerCase();
+	let [essence = ""] = contentType.split(";");
+	let mediaType = essence.trim().toLowerCase();
 	if (!FORM_CONTENT_TYPES.includes(mediaType)) {
 		throw new InvalidRequestError(
 			`FormStrategy expects a form body (${FORM_CONTENT_TYPES.join(" or ")}), got ${mediaType ? `"${mediaType}"` : "no Content-Type"}.`,
