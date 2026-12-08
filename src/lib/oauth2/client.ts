@@ -222,12 +222,7 @@ export class OAuth2Client {
 		);
 		this.setClientCredentialsInHeader(request);
 		let data = await sendJSONRequest(request, this.fetch, "active");
-		if (!("active" in data) || typeof data.active !== "boolean") {
-			throw new Error("Missing or invalid 'active' field");
-		}
-		// RFC 7662 section 2.2: an inactive token gets no other information.
-		if (!data.active) return { active: false };
-		return data as ActiveTokenIntrospection;
+		return parseTokenIntrospection(data);
 	}
 
 	private setClientCredentialsInBody(body: URLSearchParams): void {
@@ -248,4 +243,62 @@ export class OAuth2Client {
 		);
 		request.headers.set("Authorization", `Basic ${encodedCredentials}`);
 	}
+}
+
+/**
+ * Check an introspection response (RFC 7662 section 2.2) field by field
+ * instead of trusting its shape: `active` must be a boolean, and each field
+ * the spec defines must have the type it defines. Other fields are kept as
+ * they come.
+ */
+function parseTokenIntrospection(data: object): TokenIntrospection {
+	if (!("active" in data) || typeof data.active !== "boolean") {
+		throw new Error("Missing or invalid 'active' field");
+	}
+
+	// An inactive token gets no other information.
+	if (!data.active) return { active: false };
+
+	let result: ActiveTokenIntrospection = { active: true };
+	for (let [key, value] of Object.entries(data)) {
+		switch (key) {
+			case "active":
+				break;
+			case "scope":
+			case "client_id":
+			case "username":
+			case "token_type":
+			case "sub":
+			case "iss":
+			case "jti":
+				if (typeof value !== "string") throw invalidField(key);
+				result[key] = value;
+				break;
+			case "exp":
+			case "iat":
+			case "nbf":
+				if (typeof value !== "number") throw invalidField(key);
+				result[key] = value;
+				break;
+			case "aud":
+				if (typeof value !== "string" && !isStringArray(value)) {
+					throw invalidField(key);
+				}
+				result.aud = value;
+				break;
+			default:
+				result[key] = value;
+		}
+	}
+	return result;
+}
+
+function isStringArray(value: unknown): value is string[] {
+	return (
+		Array.isArray(value) && value.every((item) => typeof item === "string")
+	);
+}
+
+function invalidField(key: string): Error {
+	return new Error(`Invalid '${key}' field in the introspection response`);
 }
