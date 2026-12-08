@@ -49,7 +49,7 @@ Import the `Authenticator` class and instantiate it with your authentication str
 ```ts
 // app/services/auth.server.ts
 import { Authenticator } from "remix-auth";
-import { FormStrategy } from "remix-auth/form";
+import { FormStrategy, InvalidCredentialsError } from "remix-auth/form";
 import { createCookieSessionStorage } from "react-router";
 
 // Create a session storage
@@ -64,12 +64,19 @@ export const sessionStorage = createCookieSessionStorage({
 	},
 });
 
+// A hash to compare against when the user doesn't exist, so a failed login
+// takes the same time whether the email is registered or not
+const DUMMY_HASH = await bcrypt.hash("dummy-password", 10);
+
 // Your authentication logic (replace with your actual DB/API calls)
 async function login(email: string, password: string) {
 	// Verify credentials and return user data or throw an error
 	const user = await db.user.findUnique({ where: { email } });
-	if (!user || !(await bcrypt.compare(password, user.password))) {
-		throw new Error("Invalid email or password");
+	const valid = await bcrypt.compare(password, user?.password ?? DUMMY_HASH);
+	if (!user || !valid) {
+		// Same error for an unknown email and a wrong password, so the response
+		// doesn't reveal which accounts exist
+		throw new InvalidCredentialsError("Invalid email or password");
 	}
 
 	return {
