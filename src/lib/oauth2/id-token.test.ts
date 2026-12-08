@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { fakeJWT } from "../../test/jwt.js";
-import { IDTokenValidationError, validateIDTokenClaims } from "./id-token.js";
+import {
+	IDTokenValidationError,
+	parseIDTokenClaims,
+	validateIDTokenClaims,
+} from "./id-token.js";
 
 const now = 1_700_000_000;
 
@@ -67,6 +71,27 @@ describe(validateIDTokenClaims.name, () => {
 
 	test("rejects a malformed token", () => {
 		expect(() => validateIDTokenClaims("not-a-jwt", options)).toThrow(
+			IDTokenValidationError,
+		);
+	});
+});
+
+describe(parseIDTokenClaims.name, () => {
+	test("keeps the standard and extra claims", () => {
+		let payload = { ...claims, amr: ["pwd"], auth_time: now, email: "a@b.c" };
+		expect(parseIDTokenClaims(payload)).toEqual(payload);
+	});
+
+	test.each([
+		["a numeric sub", { sub: 1 }],
+		["an aud that isn't a string or list of strings", { aud: [1] }],
+		["a string exp", { exp: "soon" }],
+		["no iat", { iat: undefined }],
+		["a numeric nonce", { nonce: 1 }],
+		["an amr that isn't a list of strings", { amr: "pwd" }],
+		["a string auth_time", { auth_time: "now" }],
+	])("rejects %s", (_, overrides) => {
+		expect(() => parseIDTokenClaims({ ...claims, ...overrides })).toThrow(
 			IDTokenValidationError,
 		);
 	});

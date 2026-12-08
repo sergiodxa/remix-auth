@@ -5,7 +5,7 @@
  */
 
 import { encodeBase64urlNoPadding } from "./encoding.js";
-import type { IDTokenClaims } from "./id-token.js";
+import { type IDTokenClaims, parseIDTokenClaims } from "./id-token.js";
 import { decodeJWT } from "./jwt.js";
 
 export class OAuth2Tokens {
@@ -80,10 +80,11 @@ export class OAuth2Tokens {
 
 	/**
 	 * The decoded claims of the ID token. OAuth2Strategy validates them
-	 * before calling your callback.
+	 * before calling your callback. Throws `IDTokenValidationError` when a
+	 * required claim is missing or a claim has the wrong type.
 	 */
 	idTokenClaims(): IDTokenClaims {
-		return decodeJWT(this.idToken()).payload as IDTokenClaims;
+		return parseIDTokenClaims(decodeJWT(this.idToken()).payload);
 	}
 }
 

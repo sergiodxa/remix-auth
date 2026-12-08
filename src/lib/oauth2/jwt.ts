@@ -3,6 +3,7 @@
  */
 
 import { iife } from "@sdxc/iife";
+import { isRecord } from "../guards.js";
 
 /**
  * Thrown when a JWT can't be decoded.
@@ -23,9 +24,15 @@ export interface DecodedJWT {
  * Decode a compact JWS without checking its signature.
  */
 export function decodeJWT(token: string): DecodedJWT {
-	let parts = token.split(".");
-	if (parts.length !== 3) throw new JWTDecodeError("Invalid JWT format.");
-	let [header, payload, signature] = parts as [string, string, string];
+	let [header, payload, signature, ...rest] = token.split(".");
+	if (
+		header === undefined ||
+		payload === undefined ||
+		signature === undefined ||
+		rest.length > 0
+	) {
+		throw new JWTDecodeError("Invalid JWT format.");
+	}
 
 	return {
 		header: decodeJSONPart(header, "header"),
@@ -43,10 +50,8 @@ function decodeJSONPart(part: string, name: string) {
 			throw new JWTDecodeError(`Invalid JWT ${name}.`);
 		}
 	});
-	if (typeof value !== "object" || value === null || Array.isArray(value)) {
-		throw new JWTDecodeError(`Invalid JWT ${name}.`);
-	}
-	return value as Record<string, unknown>;
+	if (!isRecord(value)) throw new JWTDecodeError(`Invalid JWT ${name}.`);
+	return value;
 }
 
 export function decodeBase64url(value: string): Uint8Array {

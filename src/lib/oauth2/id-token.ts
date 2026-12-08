@@ -3,6 +3,7 @@
  */
 
 import { iife } from "@sdxc/iife";
+import { isStringArray } from "../guards.js";
 import { decodeJWT } from "./jwt.js";
 
 /**
@@ -51,7 +52,7 @@ export function validateIDTokenClaims(
 	idToken: string,
 	options: IDTokenValidationOptions,
 ): IDTokenClaims {
-	let claims = iife(() => {
+	let payload = iife(() => {
 		try {
 			return decodeJWT(idToken).payload;
 		} catch (error) {
@@ -61,15 +62,14 @@ export function validateIDTokenClaims(
 		}
 	});
 
+	let claims = parseIDTokenClaims(payload);
+
 	let now = options.now ?? Math.floor(Date.now() / 1000);
 	let tolerance = options.clockTolerance ?? 0;
 
-	if (typeof claims.iss !== "string") fail("The ID token has no iss claim.");
 	if (options.issuer !== undefined && claims.iss !== options.issuer) {
 		fail("The ID token iss claim doesn't match the issuer.");
 	}
-
-	if (typeof claims.sub !== "string") fail("The ID token has no sub claim.");
 
 	let audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
 	if (!audiences.includes(options.clientId)) {
@@ -82,17 +82,64 @@ export function validateIDTokenClaims(
 		fail("The ID token has several audiences but no azp claim.");
 	}
 
-	if (typeof claims.exp !== "number") fail("The ID token has no exp claim.");
 	if (now - tolerance >= claims.exp) fail("The ID token has expired.");
-
-	if (typeof claims.iat !== "number") fail("The ID token has no iat claim.");
 	if (claims.iat > now + tolerance) fail("The ID token iat is in the future.");
 
 	if (options.nonce !== undefined && claims.nonce !== options.nonce) {
 		fail("The ID token nonce doesn't match the nonce sent.");
 	}
 
-	return claims as IDTokenClaims;
+	return claims;
+}
+
+/**
+ * Check that a decoded ID token payload has the claims OIDC Core 1.0 section 2
+ * requires, each with the type it defines. Other claims are kept as they come.
+ * This checks shapes only; `validateIDTokenClaims` checks their values.
+ */
+export function parseIDTokenClaims(
+	payload: Record<string, unknown>,
+): IDTokenClaims {
+	let { iss, sub, aud, exp, iat } = payload;
+	if (typeof iss !== "string") fail("The ID token has no iss claim.");
+	if (typeof sub !== "string") fail("The ID token has no sub claim.");
+	if (typeof aud !== "string" && !isStringArray(aud)) {
+		fail("The ID token has no aud claim.");
+	}
+	if (typeof exp !== "number") fail("The ID token has no exp claim.");
+	if (typeof iat !== "number") fail("The ID token has no iat claim.");
+
+	let claims: IDTokenClaims = { iss, sub, aud, exp, iat };
+	for (let [key, value] of Object.entries(payload)) {
+		switch (key) {
+			case "iss":
+			case "sub":
+			case "aud":
+			case "exp":
+			case "iat":
+				break;
+			case "nonce":
+			case "azp":
+			case "acr":
+				if (typeof value !== "string")
+					fail(`The ID token ${key} claim is invalid.`);
+				claims[key] = value;
+				break;
+			case "auth_time":
+				if (typeof value !== "number")
+					fail(`The ID token ${key} claim is invalid.`);
+				claims[key] = value;
+				break;
+			case "amr":
+				if (!isStringArray(value))
+					fail(`The ID token ${key} claim is invalid.`);
+				claims[key] = value;
+				break;
+			default:
+				claims[key] = value;
+		}
+	}
+	return claims;
 }
 
 function fail(message: string): never {
