@@ -1,3 +1,4 @@
+import { iife } from "@sdxc/iife";
 import type { Jsonify } from "type-fest";
 import { Strategy } from "../strategy.js";
 import { createRedirectResponse as redirect } from "@remix-run/response/redirect";
@@ -299,11 +300,12 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		);
 
 		// OIDC: bind the ID token to this browser session with a nonce.
-		let nonce: string | undefined;
-		if (scopeList.includes("openid")) {
-			nonce = generateState();
+		let nonce = iife(() => {
+			if (!scopeList.includes("openid")) return undefined;
+			let nonce = generateState();
 			url.searchParams.set("nonce", nonce);
-		}
+			return nonce;
+		});
 
 		return { state, codeVerifier, nonce, url };
 	}

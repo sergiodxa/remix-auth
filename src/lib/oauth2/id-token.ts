@@ -2,6 +2,7 @@
  * OpenID Connect ID token validation (OIDC Core 1.0 section 3.1.3.7).
  */
 
+import { iife } from "@sdxc/iife";
 import { decodeJWT } from "./jwt.js";
 
 /**
@@ -50,14 +51,15 @@ export function validateIDTokenClaims(
 	idToken: string,
 	options: IDTokenValidationOptions,
 ): IDTokenClaims {
-	let claims: Record<string, unknown>;
-	try {
-		claims = decodeJWT(idToken).payload;
-	} catch (error) {
-		throw new IDTokenValidationError("The ID token can't be decoded.", {
-			cause: error,
-		});
-	}
+	let claims = iife(() => {
+		try {
+			return decodeJWT(idToken).payload;
+		} catch (error) {
+			throw new IDTokenValidationError("The ID token can't be decoded.", {
+				cause: error,
+			});
+		}
+	});
 
 	let now = options.now ?? Math.floor(Date.now() / 1000);
 	let tolerance = options.clockTolerance ?? 0;

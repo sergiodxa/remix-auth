@@ -1,6 +1,7 @@
 /**
  * Minimal JSON Web Token helpers built on Web Crypto.
  */
+import { iife } from "@sdxc/iife";
 
 /**
  * Thrown when a JWT can't be decoded.
@@ -34,12 +35,13 @@ export function decodeJWT(token: string): DecodedJWT {
 }
 
 function decodeJSONPart(part: string, name: string) {
-	let value: unknown;
-	try {
-		value = JSON.parse(new TextDecoder().decode(decodeBase64url(part)));
-	} catch {
-		throw new JWTDecodeError(`Invalid JWT ${name}.`);
-	}
+	let value: unknown = iife(() => {
+		try {
+			return JSON.parse(new TextDecoder().decode(decodeBase64url(part)));
+		} catch {
+			throw new JWTDecodeError(`Invalid JWT ${name}.`);
+		}
+	});
 	if (typeof value !== "object" || value === null || Array.isArray(value)) {
 		throw new JWTDecodeError(`Invalid JWT ${name}.`);
 	}
