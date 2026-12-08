@@ -51,21 +51,19 @@ export async function fetchMetadata(
 	let { urls, issuer } = metadataURLs(uri);
 
 	let fetch = options.fetch ?? globalThis.fetch;
-	let response: Response | undefined;
+	let response = await iife(async () => {
+		for (let url of urls) {
+			assertSecure(url, "metadata URL");
+			let response = await fetch(url, {
+				headers: { Accept: "application/json" },
+				signal: createTimeoutSignal(options.timeout),
+			});
+			if (response.ok) return response;
+			await response.body?.cancel();
+		}
 
-	for (let url of urls) {
-		assertSecure(url, "metadata URL");
-		response = await fetch(url, {
-			headers: { Accept: "application/json" },
-			signal: createTimeoutSignal(options.timeout),
-		});
-		if (response.ok) break;
-		await response.body?.cancel();
-	}
-
-	if (!response?.ok) {
 		throw new OAuth2DiscoveryError(`Failed to discover issuer at ${issuer}`);
-	}
+	});
 
 	let raw: unknown = await response.json();
 	if (!isRecord(raw)) {
