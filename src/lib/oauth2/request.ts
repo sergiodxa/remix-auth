@@ -4,6 +4,7 @@
  * Adapted from Arctic by pilcrowOnPaper (MIT).
  */
 
+import { iife } from "@sdxc/iife";
 import { encodeBase64 } from "./encoding.js";
 import { OAuth2Tokens } from "./tokens.js";
 
@@ -88,13 +89,13 @@ export async function sendTokenRequest(
 		// Some providers (GitHub, for example) answer a failed token request with
 		// 200 and an OAuth error body. Report it as the error it is.
 		if ("error" in data && !("access_token" in data)) {
-			let error: OAuth2RequestError;
-			try {
-				error = createOAuth2RequestError(data);
-			} catch {
-				throw new UnexpectedErrorResponseBodyError(response.status, data);
-			}
-			throw error;
+			throw iife(() => {
+				try {
+					return createOAuth2RequestError(data);
+				} catch {
+					return new UnexpectedErrorResponseBodyError(response.status, data);
+				}
+			});
 		}
 		return new OAuth2Tokens(data);
 	}
