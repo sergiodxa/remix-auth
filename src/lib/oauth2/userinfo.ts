@@ -2,6 +2,7 @@
  * OpenID Connect UserInfo endpoint (OIDC Core 1.0 section 5.3).
  */
 
+import { iife } from "@sdxc/iife";
 import {
 	type FetchOptions,
 	OAuth2FetchError,
@@ -45,15 +46,17 @@ export async function fetchUserInfo(
 		);
 	}
 
-	let response: Response;
-	try {
-		response = await (options.fetch ?? fetch)(endpoint, {
-			headers,
-			signal: createTimeoutSignal(options.timeout),
-		});
-	} catch (error) {
-		throw new OAuth2FetchError(error);
-	}
+	let fetch = options.fetch ?? globalThis.fetch;
+	let response = await iife(async () => {
+		try {
+			return await fetch(endpoint, {
+				headers,
+				signal: createTimeoutSignal(options.timeout),
+			});
+		} catch (error) {
+			throw new OAuth2FetchError(error);
+		}
+	});
 
 	if (!response.ok) {
 		await response.body?.cancel();
