@@ -461,6 +461,15 @@ let strategy = await OAuth2Strategy.discover(
 );
 ```
 
+### Check whether a token is still active
+
+Set `introspectionEndpoint` (`discover` sets it from `introspection_endpoint`) and call `strategy.introspectToken(token, tokenTypeHint?)` to ask the provider whether a token is active and what it grants (RFC 7662). The request uses the same client authentication as the token endpoint.
+
+```ts
+let result = await strategy.introspectToken(accessToken, "access_token");
+if (!result.active) throw redirect("/login");
+```
+
 ### Create a strategy
 
 All strategies extend the `Strategy` abstract class exported by Remix Auth. You can create your own strategies by extending this class and implementing the `authenticate` method.

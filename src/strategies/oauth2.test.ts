@@ -744,6 +744,34 @@ describe(OAuth2Strategy.name, () => {
 		);
 	});
 
+	test("introspects a token with client authentication", async () => {
+		server.use(
+			http.post("https://example.app/introspect", async ({ request }) => {
+				let body = new URLSearchParams(await request.text());
+				expect(body.get("token")).toBe("token");
+				expect(body.get("token_type_hint")).toBe("access_token");
+				expect(request.headers.get("Authorization")).toStartWith("Basic ");
+				return HttpResponse.json({ active: true, scope: "read", sub: "user" });
+			}),
+		);
+
+		let strategy = new OAuth2Strategy(
+			{ ...options, introspectionEndpoint: "https://example.app/introspect" },
+			verify,
+		);
+
+		await expect(
+			strategy.introspectToken("token", "access_token"),
+		).resolves.toEqual({ active: true, scope: "read", sub: "user" });
+	});
+
+	test("introspectToken throws without an introspection endpoint", () => {
+		let strategy = new OAuth2Strategy(options, verify);
+		expect(() => strategy.introspectToken("token")).toThrow(
+			"Introspection endpoint is not set.",
+		);
+	});
+
 	test("calls verify with the tokens and request", async () => {
 		let strategy = new OAuth2Strategy<User>(options, verify);
 
