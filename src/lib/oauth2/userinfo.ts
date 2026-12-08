@@ -3,6 +3,7 @@
  */
 
 import { iife } from "@sdxc/iife";
+import { isRecord } from "../guards.js";
 import {
 	type FetchOptions,
 	OAuth2FetchError,
@@ -72,11 +73,48 @@ export async function fetchUserInfo(
 	}
 
 	let body: unknown = await response.json().catch(() => null);
-	if (typeof body !== "object" || body === null || Array.isArray(body)) {
+	if (!isRecord(body)) {
 		throw new UserInfoError("The UserInfo response is not a JSON object.");
 	}
-	if (typeof (body as { sub?: unknown }).sub !== "string") {
+	return parseUserInfo(body);
+}
+
+/**
+ * Check the UserInfo claims (OIDC Core 1.0 section 5.1): `sub` is required,
+ * and each standard claim this type names must have the type it defines.
+ * Other claims are kept as they come.
+ */
+function parseUserInfo(body: Record<string, unknown>): UserInfo {
+	let { sub } = body;
+	if (typeof sub !== "string") {
 		throw new UserInfoError("The UserInfo response has no sub claim.");
 	}
-	return body as UserInfo;
+
+	let userInfo: UserInfo = { sub };
+	for (let [key, value] of Object.entries(body)) {
+		switch (key) {
+			case "sub":
+				break;
+			case "name":
+			case "given_name":
+			case "family_name":
+			case "email":
+			case "picture":
+			case "locale":
+				if (typeof value !== "string") throw invalidClaim(key);
+				userInfo[key] = value;
+				break;
+			case "email_verified":
+				if (typeof value !== "boolean") throw invalidClaim(key);
+				userInfo[key] = value;
+				break;
+			default:
+				userInfo[key] = value;
+		}
+	}
+	return userInfo;
+}
+
+function invalidClaim(key: string): UserInfoError {
+	return new UserInfoError(`The UserInfo ${key} claim is invalid.`);
 }

@@ -693,6 +693,19 @@ describe(OAuth2Strategy.name, () => {
 			);
 		});
 
+		test("rejects a claim with the wrong type", async () => {
+			server.use(
+				http.get("https://example.app/userinfo", () =>
+					HttpResponse.json({ sub: "user", email_verified: "yes" }),
+				),
+			);
+
+			let strategy = new OAuth2Strategy(userInfoOptions, verify);
+			await expect(strategy.userInfo("token")).rejects.toThrow(
+				"The UserInfo email_verified claim is invalid.",
+			);
+		});
+
 		test("throws when the endpoint is not set", async () => {
 			let strategy = new OAuth2Strategy(options, verify);
 			await expect(strategy.userInfo("token")).rejects.toThrow(
