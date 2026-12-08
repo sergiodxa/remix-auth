@@ -87,7 +87,9 @@ export class StateStore {
 	 * Check if the store has the given state
 	 */
 	has(state?: State) {
-		if (state) return this.states.has(state);
+		// Compare against undefined, not truthiness: an empty string is a state
+		// value (and never a valid one), not a request to check for any state.
+		if (state !== undefined) return this.states.has(state);
 		return this.states.size > 0;
 	}
 

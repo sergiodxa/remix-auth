@@ -130,4 +130,10 @@ describe(StateStore.name, () => {
 		expect(loaded.has("prefix" as State)).toBe(false);
 		expect(loaded.has("host" as State)).toBe(false);
 	});
+
+	test("has() with an empty string does not match any state", () => {
+		let store = storeWith("state", "verifier");
+		expect(store.has("" as State)).toBe(false);
+		expect(store.has()).toBe(true);
+	});
 });
