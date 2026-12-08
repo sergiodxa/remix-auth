@@ -95,4 +95,55 @@ describe(fetchMetadata.name, () => {
 			}),
 		).rejects.toThrow(OAuth2DiscoveryError);
 	});
+
+	test("falls back to RFC 8414 metadata", async () => {
+		let fetch = mock(async (input: RequestInfo | URL) => {
+			if (String(input).includes("openid-configuration")) {
+				return new Response(null, { status: 404 });
+			}
+			return Response.json({
+				...metadata,
+				issuer: "https://idp.example/tenant",
+			});
+		});
+
+		let result = await fetchMetadata("https://idp.example/tenant", {
+			fetch: fetch as unknown as typeof globalThis.fetch,
+		});
+
+		expect(fetch.mock.calls.map(([input]) => String(input))).toEqual([
+			"https://idp.example/tenant/.well-known/openid-configuration",
+			"https://idp.example/.well-known/oauth-authorization-server/tenant",
+		]);
+		expect(result.issuer).toBe("https://idp.example/tenant");
+	});
+
+	test("tries the RFC 8414 form of openid-configuration last", async () => {
+		let fetch = mock(
+			async (_input: RequestInfo | URL) => new Response(null, { status: 404 }),
+		);
+
+		await expect(
+			fetchMetadata("https://idp.example/tenant", {
+				fetch: fetch as unknown as typeof globalThis.fetch,
+			}),
+		).rejects.toThrow(OAuth2DiscoveryError);
+
+		expect(fetch.mock.calls.map(([input]) => String(input))).toEqual([
+			"https://idp.example/tenant/.well-known/openid-configuration",
+			"https://idp.example/.well-known/oauth-authorization-server/tenant",
+			"https://idp.example/.well-known/openid-configuration/tenant",
+		]);
+	});
+
+	test("derives the issuer from an RFC 8414 metadata URL", async () => {
+		let fetch = provider({ ...metadata, issuer: "https://idp.example/tenant" });
+
+		let result = await fetchMetadata(
+			"https://idp.example/.well-known/oauth-authorization-server/tenant",
+			{ fetch: fetch as unknown as typeof globalThis.fetch },
+		);
+
+		expect(result.issuer).toBe("https://idp.example/tenant");
+	});
 });

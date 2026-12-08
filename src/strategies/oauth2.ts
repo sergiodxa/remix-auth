@@ -365,6 +365,9 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 	 * new OAuth2Strategy instance with the provided options and callback
 	 * function.
 	 *
+	 * If the provider has no OpenID configuration, the RFC 8414 OAuth 2.0
+	 * Authorization Server Metadata is used instead.
+	 *
 	 * @param uri The URI of the issuer, this can be a full URL or just the domain
 	 * @param options The rest of the options to pass to the OAuth2Strategy constructor, clientId, clientSecret, redirectURI, and scopes are required.
 	 * @param callback The callback function to use with the OAuth2Strategy instance
