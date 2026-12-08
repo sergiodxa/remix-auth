@@ -244,6 +244,24 @@ export async function action({ request }: Route.ActionArgs) {
 }
 ```
 
+If no strategy is registered with the name you pass, `authenticate` throws an `UnknownStrategyError`. This is useful when the name comes from the URL, like a `/auth/:provider` route.
+
+```ts
+import { UnknownStrategyError } from "remix-auth";
+
+export async function loader({ request, params }: Route.LoaderArgs) {
+	try {
+		let provider = params.provider as keyof typeof authenticator.strategies;
+		return await authenticator.authenticate(provider, request);
+	} catch (error) {
+		if (error instanceof UnknownStrategyError) {
+			throw new Response("Not Found", { status: 404 });
+		}
+		throw error;
+	}
+}
+```
+
 > [!TIP]
 > Some strategies may throw a redirect response, this is common on OAuth2/OIDC flows as they need to redirect the user to the identity provider and then back to the application, ensure you re-throw anything that's not a handled error
 > Use `if (error instanceof Response) throw error;` at the beginning of the catch block to re-throw any response first in case you want to handle it differently.

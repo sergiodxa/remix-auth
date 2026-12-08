@@ -35,7 +35,8 @@ export class Authenticator<
 	#strategies: Readonly<StrategyRecord>;
 
 	constructor(options: { strategies: StrategyRecord }) {
-		this.#strategies = Object.freeze(options.strategies);
+		// Copy before freezing so the caller's own object is left untouched.
+		this.#strategies = Object.freeze({ ...options.strategies });
 	}
 
 	/**
@@ -67,6 +68,11 @@ export class Authenticator<
 	): Promise<
 		StrategyRecord[StrategyName] extends Strategy<infer SD, any> ? SD : never
 	> {
+		// Only own keys count, so names such as `__proto__` or `toString` (for
+		// example from a `/auth/:provider` route param) are rejected.
+		if (!Object.hasOwn(this.#strategies, strategyName)) {
+			throw new UnknownStrategyError(String(strategyName));
+		}
 		const strategy = this.#strategies[strategyName];
 		return strategy.authenticate.apply(
 			strategy,
@@ -91,6 +97,26 @@ export class Authenticator<
 		return this.#strategies as Readonly<{
 			[K in keyof StrategyRecord]: Omit<StrategyRecord[K], "authenticate">;
 		}>;
+	}
+}
+
+/**
+ * Thrown by `Authenticator.authenticate` when no strategy is registered with
+ * the given name.
+ *
+ * @example
+ * try {
+ *   await authenticator.authenticate(params.provider, request);
+ * } catch (error) {
+ *   if (error instanceof UnknownStrategyError) throw new Response(null, { status: 404 });
+ *   throw error;
+ * }
+ */
+export class UnknownStrategyError extends Error {
+	override name = "UnknownStrategyError";
+
+	constructor(public strategy: string) {
+		super(`Unknown strategy "${strategy}".`);
 	}
 }
 
