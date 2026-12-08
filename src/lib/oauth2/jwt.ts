@@ -4,7 +4,6 @@
 
 import { iife } from "@sdxc/iife";
 import { isRecord } from "../guards.js";
-
 import { encodeBase64urlNoPadding } from "./encoding.js";
 
 /**
