@@ -416,11 +416,29 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 				// downgrading silently would weaken PKCE. Pass codeChallengeMethod
 				// to opt into plain for such a provider.
 				codeChallengeMethod: CodeChallengeMethod.S256,
+				tokenEndpointAuthMethod: pickTokenEndpointAuthMethod(
+					metadata.token_endpoint_auth_methods_supported,
+				),
 				...options,
 			},
 			callback,
 		);
 	}
+}
+
+/**
+ * Choose a client secret authentication method the provider supports,
+ * preferring HTTP Basic. RFC 8414 says a provider that doesn't list any
+ * supports client_secret_basic.
+ */
+function pickTokenEndpointAuthMethod(
+	supported: string[] | undefined,
+): TokenEndpointAuthMethod {
+	if (!supported || supported.includes("client_secret_basic")) {
+		return "client_secret_basic";
+	}
+	if (supported.includes("client_secret_post")) return "client_secret_post";
+	return "client_secret_basic";
 }
 
 /**
