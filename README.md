@@ -607,6 +607,20 @@ let tokens = await strategy.exchangeToken({
 });
 ```
 
+### Log in on devices without a browser (device authorization)
+
+For a CLI, a TV or another device that can't show a login page, use the device authorization grant (RFC 8628). Set `deviceAuthorizationEndpoint` (`discover` sets it from `device_authorization_endpoint`), show the user the code, and wait for them to approve it on another device.
+
+```ts
+let authorization = await strategy.requestDeviceAuthorization();
+console.log(
+	`Go to ${authorization.verification_uri} and enter ${authorization.user_code}`,
+);
+let tokens = await strategy.waitForDeviceAuthorization(authorization);
+```
+
+`waitForDeviceAuthorization` polls at the interval the provider asks for, slows down when told to, and throws an `OAuth2RequestError` with `access_denied` or `expired_token` when the user denies or the code expires. Pass `{ signal }` to cancel it.
+
 ### Create a strategy
 
 All strategies extend the `Strategy` abstract class exported by Remix Auth. You can create your own strategies by extending this class and implementing the `authenticate` method.

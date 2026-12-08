@@ -129,6 +129,24 @@ export interface PushedAuthorizationResponse {
 	expires_in: number;
 }
 
+/**
+ * The response of a device authorization request (RFC 8628 section 3.2).
+ */
+export interface DeviceAuthorization {
+	/** The code the client polls the token endpoint with. */
+	device_code: string;
+	/** The code the user types at `verification_uri`. */
+	user_code: string;
+	/** Where the user goes to approve the device. */
+	verification_uri: string;
+	/** `verification_uri` with the user code in it, e.g. for a QR code. */
+	verification_uri_complete?: string;
+	/** Seconds until the codes expire. */
+	expires_in: number;
+	/** Seconds to wait between polls, 5 if missing. */
+	interval?: number;
+}
+
 export class OAuth2Client {
 	clientId: string;
 	private clientPassword: string | null;
@@ -276,6 +294,27 @@ export class OAuth2Client {
 		return new OAuth2Tokens(
 			await this.sendTokenEndpointRequest(tokenEndpoint, body, "access_token"),
 		);
+	}
+
+	/**
+	 * Start a device authorization (RFC 8628 section 3.1).
+	 */
+	async deviceAuthorization(
+		deviceAuthorizationEndpoint: string,
+		params: URLSearchParams,
+	): Promise<DeviceAuthorization> {
+		let body = new URLSearchParams(params);
+		let request = await this.createAuthenticatedRequest(
+			deviceAuthorizationEndpoint,
+			body,
+		);
+		let data = await sendJSONRequest(request, this.fetch, "device_code");
+		for (let field of ["device_code", "user_code", "verification_uri"]) {
+			if (typeof (data as Record<string, unknown>)[field] !== "string") {
+				throw new Error(`Missing or invalid '${field}' field`);
+			}
+		}
+		return data as DeviceAuthorization;
 	}
 
 	async revokeToken(

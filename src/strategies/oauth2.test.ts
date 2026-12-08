@@ -14,6 +14,7 @@ import { defineNetwork, InterceptorSource } from "msw/experimental";
 import {
 	IDTokenValidationError,
 	OAuth2FetchError,
+	OAuth2RequestError,
 	OAuth2Strategy,
 } from "./oauth2.js";
 import { fakeJWT, generateSigningKey } from "../test/jwt.js";
@@ -1206,6 +1207,114 @@ describe(OAuth2Strategy.name, () => {
 			actor_token_type: "urn:ietf:params:oauth:token-type:access_token",
 			audience: "https://downstream.example",
 			scope: "read",
+		});
+	});
+
+	describe("device authorization grant", () => {
+		let deviceOptions = {
+			...options,
+			deviceAuthorizationEndpoint: "https://example.app/device",
+		};
+
+		test("requests a device authorization", async () => {
+			let body: URLSearchParams | undefined;
+			server.use(
+				http.post("https://example.app/device", async ({ request }) => {
+					body = new URLSearchParams(await request.text());
+					return HttpResponse.json({
+						device_code: "device",
+						user_code: "ABCD-EFGH",
+						verification_uri: "https://example.app/activate",
+						expires_in: 600,
+						interval: 5,
+					});
+				}),
+			);
+
+			let strategy = new OAuth2Strategy(deviceOptions, verify);
+			let authorization = await strategy.requestDeviceAuthorization();
+
+			expect(authorization.user_code).toBe("ABCD-EFGH");
+			expect(body?.get("scope")).toBe(options.scopes.join(" "));
+		});
+
+		test("waits until the user approves, slowing down when asked", async () => {
+			let answers = ["authorization_pending", "slow_down", null];
+			let bodies: URLSearchParams[] = [];
+			server.use(
+				http.post(options.tokenEndpoint, async ({ request }) => {
+					bodies.push(new URLSearchParams(await request.text()));
+					let error = answers.shift();
+					if (error) return HttpResponse.json({ error }, { status: 400 });
+					return HttpResponse.json({ access_token: "a", token_type: "Bearer" });
+				}),
+			);
+
+			let delays: number[] = [];
+			let realSetTimeout = globalThis.setTimeout;
+			globalThis.setTimeout = ((fn: () => void, ms: number) => {
+				delays.push(ms);
+				return realSetTimeout(fn, 0);
+			}) as typeof setTimeout;
+
+			try {
+				let strategy = new OAuth2Strategy(deviceOptions, verify);
+				let tokens = await strategy.waitForDeviceAuthorization({
+					device_code: "device",
+					user_code: "ABCD-EFGH",
+					verification_uri: "https://example.app/activate",
+					expires_in: 600,
+					interval: 2,
+				});
+				expect(tokens.accessToken()).toBe("a");
+			} finally {
+				globalThis.setTimeout = realSetTimeout;
+			}
+
+			expect(delays).toEqual([2000, 2000, 7000]);
+			expect(bodies[0]?.get("grant_type")).toBe(
+				"urn:ietf:params:oauth:grant-type:device_code",
+			);
+			expect(bodies[0]?.get("device_code")).toBe("device");
+		});
+
+		test("stops when the user denies", async () => {
+			server.use(
+				http.post(options.tokenEndpoint, () =>
+					HttpResponse.json({ error: "access_denied" }, { status: 400 }),
+				),
+			);
+
+			let strategy = new OAuth2Strategy(deviceOptions, verify);
+			let error = await strategy
+				.waitForDeviceAuthorization({
+					device_code: "device",
+					user_code: "ABCD-EFGH",
+					verification_uri: "https://example.app/activate",
+					expires_in: 600,
+					interval: 0,
+				})
+				.catch((error: unknown) => error);
+
+			expect(error).toBeInstanceOf(OAuth2RequestError);
+			expect((error as OAuth2RequestError).code).toBe("access_denied");
+		});
+
+		test("can be aborted", async () => {
+			let strategy = new OAuth2Strategy(deviceOptions, verify);
+			let controller = new AbortController();
+			controller.abort(new Error("cancelled"));
+			await expect(
+				strategy.waitForDeviceAuthorization(
+					{
+						device_code: "device",
+						user_code: "ABCD-EFGH",
+						verification_uri: "https://example.app/activate",
+						expires_in: 600,
+					},
+					{ signal: controller.signal },
+				),
+			).rejects.toThrow("cancelled");
 		});
 	});
 

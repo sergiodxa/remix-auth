@@ -23,6 +23,7 @@ export interface AuthorizationServerMetadata {
 	userinfo_endpoint?: string;
 	end_session_endpoint?: string;
 	introspection_endpoint?: string;
+	device_authorization_endpoint?: string;
 	pushed_authorization_request_endpoint?: string;
 	require_pushed_authorization_requests?: boolean;
 	/**
@@ -110,6 +111,10 @@ function validateMetadata(
 		userinfo_endpoint: endpoint(raw, "userinfo_endpoint"),
 		end_session_endpoint: endpoint(raw, "end_session_endpoint"),
 		introspection_endpoint: endpoint(raw, "introspection_endpoint"),
+		device_authorization_endpoint: endpoint(
+			raw,
+			"device_authorization_endpoint",
+		),
 		pushed_authorization_request_endpoint: endpoint(
 			raw,
 			"pushed_authorization_request_endpoint",
