@@ -948,7 +948,7 @@ describe(OAuth2Strategy.name, () => {
 function callbackRequest(
 	url = "https://example.com/callback?state=random-state&code=random-code",
 	state = "random-state",
-	verifier = "random-code-verifier",
+	verifier = "random-code-verifier-0123456789abcdefghijklmnop",
 ) {
 	let store = new StateStore();
 	store.set(state as State, verifier as CodeVerifier);
