@@ -10,6 +10,7 @@ export {
 	CodeChallengeMethod,
 	OAuth2Client,
 	type OAuth2ClientOptions,
+	type PushedAuthorizationResponse,
 	type SigningKey,
 	type TokenEndpointAuthMethod,
 	type ActiveTokenIntrospection,

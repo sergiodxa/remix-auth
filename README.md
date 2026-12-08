@@ -519,6 +519,23 @@ await OAuth2Strategy.discover(
 
 `discover` uses the provider's `mtls_endpoint_aliases` for the token, revocation, introspection and UserInfo endpoints when one of these methods is set.
 
+### Use Pushed Authorization Requests (PAR)
+
+With `pushedAuthorizationRequests: true`, the strategy sends the authorization request parameters straight to the provider's PAR endpoint (RFC 9126), authenticated as the client, and redirects the user with only the `client_id` and the `request_uri` it gets back. The parameters can't be read or changed in the browser.
+
+```ts
+new OAuth2Strategy(
+	{
+		...options,
+		pushedAuthorizationRequestEndpoint: "https://idp.example.com/par",
+		pushedAuthorizationRequests: true,
+	},
+	verify,
+);
+```
+
+`discover` sets the endpoint from `pushed_authorization_request_endpoint`, and turns PAR on when the provider sets `require_pushed_authorization_requests`.
+
 ### Create a strategy
 
 All strategies extend the `Strategy` abstract class exported by Remix Auth. You can create your own strategies by extending this class and implementing the `authenticate` method.

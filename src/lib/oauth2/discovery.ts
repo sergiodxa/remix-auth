@@ -23,6 +23,8 @@ export interface AuthorizationServerMetadata {
 	userinfo_endpoint?: string;
 	end_session_endpoint?: string;
 	introspection_endpoint?: string;
+	pushed_authorization_request_endpoint?: string;
+	require_pushed_authorization_requests?: boolean;
 	/**
 	 * Endpoints to use instead of the regular ones when authenticating with a
 	 * TLS client certificate (RFC 8705 section 5).
@@ -108,6 +110,12 @@ function validateMetadata(
 		userinfo_endpoint: endpoint(raw, "userinfo_endpoint"),
 		end_session_endpoint: endpoint(raw, "end_session_endpoint"),
 		introspection_endpoint: endpoint(raw, "introspection_endpoint"),
+		pushed_authorization_request_endpoint: endpoint(
+			raw,
+			"pushed_authorization_request_endpoint",
+		),
+		require_pushed_authorization_requests:
+			raw.require_pushed_authorization_requests === true,
 		mtls_endpoint_aliases: endpointAliases(raw, "mtls_endpoint_aliases"),
 		code_challenge_methods_supported: stringArray(
 			raw,

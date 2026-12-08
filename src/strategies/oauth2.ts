@@ -227,6 +227,10 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 				this.cookieName,
 				this.cookieOptions,
 			);
+			if (this.options.pushedAuthorizationRequests) {
+				url = await this.pushAuthorizationRequest(url);
+			}
+
 			store.set(state, codeVerifier, nonce);
 
 			throw redirect(url.toString(), {
@@ -306,6 +310,29 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		if (deleteCookie) headers.append("Set-Cookie", deleteCookie.toString());
 
 		return await this.callback({ request, tokens, headers });
+	}
+
+	/**
+	 * Send the parameters of the authorization URL to the PAR endpoint and
+	 * return the URL to redirect to, which only has `client_id` and the
+	 * `request_uri` returned by the provider.
+	 */
+	protected async pushAuthorizationRequest(url: URL): Promise<URL> {
+		let endpoint = this.options.pushedAuthorizationRequestEndpoint;
+		if (!endpoint) {
+			throw new Error("Pushed authorization request endpoint is not set.");
+		}
+
+		let { request_uri } = await this.client.pushAuthorizationRequest(
+			endpoint.toString(),
+			url.searchParams,
+		);
+
+		let redirectURL = new URL(url);
+		redirectURL.search = "";
+		redirectURL.searchParams.set("client_id", this.options.clientId);
+		redirectURL.searchParams.set("request_uri", request_uri);
+		return redirectURL;
 	}
 
 	private jwks: RemoteJWKSet | undefined;
@@ -676,6 +703,12 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 					metadata.userinfo_endpoint,
 				),
 				endSessionEndpoint: metadata.end_session_endpoint,
+				pushedAuthorizationRequestEndpoint: alias(
+					"pushed_authorization_request_endpoint",
+					metadata.pushed_authorization_request_endpoint,
+				),
+				pushedAuthorizationRequests:
+					metadata.require_pushed_authorization_requests,
 				introspectionEndpoint: alias(
 					"introspection_endpoint",
 					metadata.introspection_endpoint,
@@ -942,6 +975,22 @@ export namespace OAuth2Strategy {
 		 * `introspection_endpoint`.
 		 */
 		introspectionEndpoint?: URLConstructor;
+
+		/**
+		 * The RFC 9126 pushed authorization request (PAR) endpoint. `discover`
+		 * sets it from `pushed_authorization_request_endpoint`.
+		 */
+		pushedAuthorizationRequestEndpoint?: URLConstructor;
+
+		/**
+		 * Send the authorization request parameters to
+		 * `pushedAuthorizationRequestEndpoint` first, authenticated as the
+		 * client, and redirect the user with only the returned `request_uri`.
+		 * The parameters can't be read or changed in the browser. `discover`
+		 * turns it on when the provider requires it.
+		 * @default false
+		 */
+		pushedAuthorizationRequests?: boolean;
 	}
 
 	/**

@@ -831,6 +831,60 @@ describe(OAuth2Strategy.name, () => {
 		);
 	});
 
+	test("pushes the authorization request when PAR is on", async () => {
+		let pushed: URLSearchParams | undefined;
+		let authorization: string | null = null;
+		server.use(
+			http.post("https://example.app/par", async ({ request }) => {
+				authorization = request.headers.get("Authorization");
+				pushed = new URLSearchParams(await request.text());
+				return HttpResponse.json(
+					{ request_uri: "urn:example:request", expires_in: 60 },
+					{ status: 201 },
+				);
+			}),
+		);
+
+		let strategy = new OAuth2Strategy(
+			{
+				...options,
+				pushedAuthorizationRequestEndpoint: "https://example.app/par",
+				pushedAuthorizationRequests: true,
+			},
+			verify,
+		);
+
+		let response = await catchResponse(
+			strategy.authenticate(new Request("https://remix.auth/login")),
+		);
+		let redirect = new URL(response.headers.get("location")!);
+		let setCookie = new SetCookie(response.headers.get("set-cookie")!);
+		let state = new URLSearchParams(setCookie.value).get("state");
+
+		expect(redirect.origin + redirect.pathname).toBe(
+			options.authorizationEndpoint,
+		);
+		expect(Object.fromEntries(redirect.searchParams)).toEqual({
+			client_id: options.clientId,
+			request_uri: "urn:example:request",
+		});
+		expect(authorization).toStartWith("Basic ");
+		expect(pushed?.get("response_type")).toBe("code");
+		expect(pushed?.get("state")).toBe(state);
+		expect(pushed?.get("code_challenge_method")).toBe("S256");
+		expect(pushed?.get("redirect_uri")).toBe(options.redirectURI);
+	});
+
+	test("PAR without an endpoint throws", async () => {
+		let strategy = new OAuth2Strategy(
+			{ ...options, pushedAuthorizationRequests: true },
+			verify,
+		);
+		await expect(
+			strategy.authenticate(new Request("https://remix.auth/login")),
+		).rejects.toThrow("Pushed authorization request endpoint is not set.");
+	});
+
 	test("calls verify with the tokens and request", async () => {
 		let strategy = new OAuth2Strategy<User>(options, verify);
 
