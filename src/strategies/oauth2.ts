@@ -28,6 +28,8 @@ import {
 	RemoteJWKSet,
 	decodeJWT,
 	importHMACSecret,
+	importSigningKey,
+	signJWT,
 	validateIDTokenClaims,
 	verifyJWTSignature,
 	fetchUserInfo,
@@ -227,6 +229,10 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 				this.cookieName,
 				this.cookieOptions,
 			);
+			if (this.options.requestObjectSigningKey) {
+				url = await this.createRequestObject(url);
+			}
+
 			if (this.options.pushedAuthorizationRequests) {
 				url = await this.pushAuthorizationRequest(url);
 			}
@@ -333,6 +339,60 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		redirectURL.searchParams.set("client_id", this.options.clientId);
 		redirectURL.searchParams.set("request_uri", request_uri);
 		return redirectURL;
+	}
+
+	/**
+	 * Move the parameters of the authorization URL into a signed request
+	 * object (RFC 9101 JWT-Secured Authorization Request) and return the URL
+	 * with `client_id` and `request`. `response_type` and `scope` are kept
+	 * outside too, because OpenID Connect requires them in the query.
+	 */
+	protected async createRequestObject(url: URL): Promise<URL> {
+		let signingKey = this.options.requestObjectSigningKey!;
+		let key = await importSigningKey(signingKey);
+
+		let claims: Record<string, unknown> = {};
+		for (let [name, value] of url.searchParams) {
+			if (name === "claims") claims[name] = JSON.parse(value);
+			else if (name === "max_age") claims[name] = Number(value);
+			else if (name in claims)
+				claims[name] = arrayify(claims[name]).concat(value);
+			else claims[name] = value;
+		}
+
+		let now = Math.floor(Date.now() / 1000);
+		let requestObject = await signJWT(
+			{
+				...claims,
+				iss: this.options.clientId,
+				aud:
+					this.options.issuer ??
+					new URL(this.options.authorizationEndpoint).origin,
+				client_id: this.options.clientId,
+				jti: crypto.randomUUID(),
+				iat: now,
+				nbf: now,
+				exp: now + 300,
+			},
+			key,
+			signingKey.alg,
+			Object.fromEntries(
+				Object.entries({
+					typ: "oauth-authz-req+jwt",
+					kid: signingKey.kid,
+				}).filter(([, value]) => value !== undefined),
+			),
+		);
+
+		let requestURL = new URL(url);
+		requestURL.search = "";
+		requestURL.searchParams.set("client_id", this.options.clientId);
+		for (let name of ["response_type", "scope"]) {
+			let value = url.searchParams.get(name);
+			if (value !== null) requestURL.searchParams.set(name, value);
+		}
+		requestURL.searchParams.set("request", requestObject);
+		return requestURL;
 	}
 
 	private jwks: RemoteJWKSet | undefined;
@@ -991,6 +1051,15 @@ export namespace OAuth2Strategy {
 		 * @default false
 		 */
 		pushedAuthorizationRequests?: boolean;
+
+		/**
+		 * Sign the authorization request with this key and send it as a
+		 * `request` object (RFC 9101 JWT-Secured Authorization Request), so
+		 * the provider can check the parameters came from you, unchanged. Its
+		 * `aud` is `issuer`, or the origin of `authorizationEndpoint`. Combine
+		 * it with `pushedAuthorizationRequests` to push the signed request.
+		 */
+		requestObjectSigningKey?: SigningKey;
 	}
 
 	/**

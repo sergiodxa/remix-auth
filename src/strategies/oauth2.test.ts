@@ -17,7 +17,7 @@ import {
 	OAuth2Strategy,
 } from "./oauth2.js";
 import { fakeJWT, generateSigningKey } from "../test/jwt.js";
-import { signJWT } from "../lib/oauth2/jwt.js";
+import { decodeJWT, signJWT, verifyJWTSignature } from "../lib/oauth2/jwt.js";
 import { CodeVerifier, State, StateStore } from "../lib/state-store.js";
 
 const server = defineNetwork({
@@ -907,6 +907,91 @@ describe(OAuth2Strategy.name, () => {
 		await expect(
 			strategy.authenticate(new Request("https://remix.auth/login")),
 		).rejects.toThrow("Pushed authorization request endpoint is not set.");
+	});
+
+	describe("signed request objects (JAR)", () => {
+		test("moves the parameters into a signed request object", async () => {
+			let key = await generateSigningKey("ES256", "k1");
+			let strategy = new OAuth2Strategy(
+				{
+					...options,
+					issuer: "https://example.app",
+					requestObjectSigningKey: {
+						key: key.privateKey,
+						alg: "ES256",
+						kid: "k1",
+					},
+				},
+				verify,
+			);
+
+			let response = await catchResponse(
+				strategy.authenticate(new Request("https://remix.auth/login"), {
+					maxAge: 60,
+				}),
+			);
+			let redirect = new URL(response.headers.get("location")!);
+
+			expect([...redirect.searchParams.keys()].sort()).toEqual([
+				"client_id",
+				"request",
+				"response_type",
+				"scope",
+			]);
+
+			let jwt = decodeJWT(redirect.searchParams.get("request")!);
+			expect(jwt.header).toMatchObject({
+				alg: "ES256",
+				kid: "k1",
+				typ: "oauth-authz-req+jwt",
+			});
+			expect(await verifyJWTSignature(jwt, key.publicKey)).toBe(true);
+			expect(jwt.payload).toMatchObject({
+				iss: options.clientId,
+				aud: "https://example.app",
+				client_id: options.clientId,
+				response_type: "code",
+				redirect_uri: options.redirectURI,
+				code_challenge_method: "S256",
+				max_age: 60,
+			});
+			expect(jwt.payload.state).toBeString();
+		});
+
+		test("pushes the request object with PAR", async () => {
+			let pushed: URLSearchParams | undefined;
+			server.use(
+				http.post("https://example.app/par", async ({ request }) => {
+					pushed = new URLSearchParams(await request.text());
+					return HttpResponse.json(
+						{ request_uri: "urn:example:request", expires_in: 60 },
+						{ status: 201 },
+					);
+				}),
+			);
+
+			let key = await generateSigningKey("RS256");
+			let strategy = new OAuth2Strategy(
+				{
+					...options,
+					pushedAuthorizationRequestEndpoint: "https://example.app/par",
+					pushedAuthorizationRequests: true,
+					requestObjectSigningKey: { key: key.privateKey, alg: "RS256" },
+				},
+				verify,
+			);
+
+			let response = await catchResponse(
+				strategy.authenticate(new Request("https://remix.auth/login")),
+			);
+			let redirect = new URL(response.headers.get("location")!);
+
+			expect(redirect.searchParams.get("request_uri")).toBe(
+				"urn:example:request",
+			);
+			expect(pushed?.get("request")).toBeString();
+			expect(pushed?.has("state")).toBe(false);
+		});
 	});
 
 	test("calls verify with the tokens and request", async () => {
