@@ -78,8 +78,8 @@ export class RemoteJWKSet {
 	}
 
 	private async fetch(): Promise<JWK[]> {
-		let fetchFn = this.options.fetch ?? fetch;
-		let response = await fetchFn(this.uri, {
+		let fetch = this.options.fetch ?? globalThis.fetch;
+		let response = await fetch(this.uri, {
 			headers: { Accept: "application/json" },
 			signal: createTimeoutSignal(this.options.timeout),
 		});
