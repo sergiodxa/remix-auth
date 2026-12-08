@@ -108,8 +108,9 @@ export class OAuth2Client {
 		tokenEndpoint: string,
 		code: string,
 		codeVerifier: string | null,
+		extraParams?: URLSearchParams,
 	): Promise<OAuth2Tokens> {
-		let body = new URLSearchParams();
+		let body = new URLSearchParams(extraParams);
 		body.set("grant_type", "authorization_code");
 		body.set("code", code);
 		if (this.redirectURI !== null) {
@@ -128,8 +129,9 @@ export class OAuth2Client {
 		tokenEndpoint: string,
 		refreshToken: string,
 		scopes: string[],
+		extraParams?: URLSearchParams,
 	): Promise<OAuth2Tokens> {
-		let body = new URLSearchParams();
+		let body = new URLSearchParams(extraParams);
 		body.set("grant_type", "refresh_token");
 		body.set("refresh_token", refreshToken);
 		this.setClientCredentialsInBody(body);
