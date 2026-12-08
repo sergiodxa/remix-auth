@@ -260,7 +260,10 @@ export class OAuth2Client {
 		if (!("request_uri" in data) || typeof data.request_uri !== "string") {
 			throw new Error("Missing or invalid 'request_uri' field");
 		}
-		return data as PushedAuthorizationResponse;
+		if (!("expires_in" in data) || typeof data.expires_in !== "number") {
+			throw new Error("Missing or invalid 'expires_in' field");
+		}
+		return { request_uri: data.request_uri, expires_in: data.expires_in };
 	}
 
 	/**

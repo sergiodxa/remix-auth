@@ -875,6 +875,30 @@ describe(OAuth2Strategy.name, () => {
 		expect(pushed?.get("redirect_uri")).toBe(options.redirectURI);
 	});
 
+	test("PAR rejects a response without expires_in", async () => {
+		server.use(
+			http.post("https://example.app/par", () =>
+				HttpResponse.json(
+					{ request_uri: "urn:example:request" },
+					{ status: 201 },
+				),
+			),
+		);
+
+		let strategy = new OAuth2Strategy(
+			{
+				...options,
+				pushedAuthorizationRequestEndpoint: "https://example.app/par",
+				pushedAuthorizationRequests: true,
+			},
+			verify,
+		);
+
+		await expect(
+			strategy.authenticate(new Request("https://remix.auth/login")),
+		).rejects.toThrow("Missing or invalid 'expires_in' field");
+	});
+
 	test("PAR without an endpoint throws", async () => {
 		let strategy = new OAuth2Strategy(
 			{ ...options, pushedAuthorizationRequests: true },
