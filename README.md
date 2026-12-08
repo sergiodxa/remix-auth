@@ -554,6 +554,35 @@ new OAuth2Strategy(
 );
 ```
 
+### Bind tokens to a key with DPoP
+
+Pass a key pair in `dpop` to use DPoP (RFC 9449). The provider binds the tokens to that key, so a stolen token is useless without the private key. The authorization request carries the key thumbprint as `dpop_jkt`, token and PAR requests carry a DPoP proof, and `userInfo()` sends DPoP-bound tokens with a proof. When a server asks for a nonce (`use_dpop_nonce`), the request is retried once with it.
+
+```ts
+let keyPair = await crypto.subtle.generateKey(
+	{ name: "ECDSA", namedCurve: "P-256" },
+	false, // the private key can't be exported, the public key always can
+	["sign", "verify"],
+);
+
+let strategy = new OAuth2Strategy(
+	{ ...options, dpop: { keyPair, alg: "ES256" } },
+	verify,
+);
+```
+
+The key pair has to outlive the login: keep using the same one for refreshes and API calls. For your own API requests, create a proof with `strategy.dpopProof(method, url, accessToken)`:
+
+```ts
+let url = "https://api.example.com/me";
+await fetch(url, {
+	headers: {
+		Authorization: `DPoP ${accessToken}`,
+		DPoP: await strategy.dpopProof("GET", url, accessToken),
+	},
+});
+```
+
 ### Create a strategy
 
 All strategies extend the `Strategy` abstract class exported by Remix Auth. You can create your own strategies by extending this class and implementing the `authenticate` method.

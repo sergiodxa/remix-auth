@@ -994,6 +994,159 @@ describe(OAuth2Strategy.name, () => {
 		});
 	});
 
+	describe("DPoP", () => {
+		async function dpopOptions() {
+			let keyPair = (await crypto.subtle.generateKey(
+				{ name: "ECDSA", namedCurve: "P-256" },
+				false,
+				["sign", "verify"],
+			)) as CryptoKeyPair;
+			return { ...options, dpop: { keyPair, alg: "ES256" } };
+		}
+
+		async function thumbprint(jwk: Record<string, unknown>) {
+			let canonical = JSON.stringify({
+				crv: jwk.crv,
+				kty: jwk.kty,
+				x: jwk.x,
+				y: jwk.y,
+			});
+			let digest = new Uint8Array(
+				await crypto.subtle.digest(
+					"SHA-256",
+					new TextEncoder().encode(canonical),
+				),
+			);
+			return btoa(String.fromCharCode(...digest))
+				.replaceAll("+", "-")
+				.replaceAll("/", "_")
+				.replaceAll("=", "");
+		}
+
+		async function verifyProof(proof: string) {
+			let jwt = decodeJWT(proof);
+			let key = await crypto.subtle.importKey(
+				"jwk",
+				jwt.header.jwk as JsonWebKey,
+				{ name: "ECDSA", namedCurve: "P-256" },
+				false,
+				["verify"],
+			);
+			expect(await verifyJWTSignature(jwt, key)).toBe(true);
+			return jwt;
+		}
+
+		test("binds the code and sends a proof to the token endpoint", async () => {
+			let proofs: string[] = [];
+			server.use(
+				http.post(options.tokenEndpoint, ({ request }) => {
+					proofs.push(request.headers.get("DPoP")!);
+					return HttpResponse.json({ access_token: "a", token_type: "DPoP" });
+				}),
+			);
+
+			let strategy = new OAuth2Strategy(await dpopOptions(), async () => "ok");
+
+			let response = await catchResponse(
+				strategy.authenticate(new Request("https://remix.auth/login")),
+			);
+			let redirect = new URL(response.headers.get("location")!);
+
+			await strategy.authenticate(callbackRequest());
+
+			let jwt = await verifyProof(proofs[0]!);
+			expect(jwt.header.typ).toBe("dpop+jwt");
+			expect(jwt.header.jwk).not.toHaveProperty("d");
+			expect(jwt.payload).toMatchObject({
+				htm: "POST",
+				htu: options.tokenEndpoint,
+			});
+			expect(redirect.searchParams.get("dpop_jkt")).toBe(
+				await thumbprint(jwt.header.jwk as Record<string, unknown>),
+			);
+		});
+
+		test("retries with the server nonce", async () => {
+			let proofs: string[] = [];
+			server.use(
+				http.post(options.tokenEndpoint, ({ request }) => {
+					proofs.push(request.headers.get("DPoP")!);
+					if (proofs.length === 1) {
+						return HttpResponse.json(
+							{ error: "use_dpop_nonce" },
+							{ status: 400, headers: { "DPoP-Nonce": "server-nonce" } },
+						);
+					}
+					return HttpResponse.json({ access_token: "a", token_type: "DPoP" });
+				}),
+			);
+
+			let strategy = new OAuth2Strategy(await dpopOptions(), async () => "ok");
+			await strategy.refreshToken("refresh");
+
+			expect(proofs).toHaveLength(2);
+			expect(decodeJWT(proofs[0]!).payload.nonce).toBeUndefined();
+			expect(decodeJWT(proofs[1]!).payload.nonce).toBe("server-nonce");
+		});
+
+		test("calls UserInfo with a DPoP-bound token", async () => {
+			let requests: Request[] = [];
+			server.use(
+				http.get("https://example.app/userinfo", ({ request }) => {
+					requests.push(request);
+					if (requests.length === 1) {
+						return new HttpResponse(null, {
+							status: 401,
+							headers: {
+								"WWW-Authenticate": 'DPoP error="use_dpop_nonce"',
+								"DPoP-Nonce": "rs-nonce",
+							},
+						});
+					}
+					return HttpResponse.json({ sub: "user" });
+				}),
+			);
+
+			let strategy = new OAuth2Strategy(
+				{
+					...(await dpopOptions()),
+					userInfoEndpoint: "https://example.app/userinfo",
+				},
+				verify,
+			);
+
+			await expect(strategy.userInfo("token")).resolves.toEqual({
+				sub: "user",
+			});
+
+			let last = requests.at(-1)!;
+			expect(last.headers.get("Authorization")).toBe("DPoP token");
+			let jwt = await verifyProof(last.headers.get("DPoP")!);
+			expect(jwt.payload).toMatchObject({
+				htm: "GET",
+				htu: "https://example.app/userinfo",
+				nonce: "rs-nonce",
+				ath: "PEaenWxYddN6Q_NT1PiOYfz4EsZu7jRXRlpAsNpBU-A",
+			});
+		});
+
+		test("dpopProof creates proofs for other requests", async () => {
+			let strategy = new OAuth2Strategy(await dpopOptions(), verify);
+			let jwt = await verifyProof(
+				await strategy.dpopProof("get", "https://api.example/me?x=1", "token"),
+			);
+			expect(jwt.payload).toMatchObject({
+				htm: "GET",
+				htu: "https://api.example/me",
+			});
+
+			let plain = new OAuth2Strategy(options, verify);
+			await expect(
+				plain.dpopProof("GET", "https://api.example/me"),
+			).rejects.toThrow("DPoP is not enabled.");
+		});
+	});
+
 	test("calls verify with the tokens and request", async () => {
 		let strategy = new OAuth2Strategy<User>(options, verify);
 

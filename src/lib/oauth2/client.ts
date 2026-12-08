@@ -9,12 +9,13 @@ import {
 	type FetchOptions,
 	createOAuth2Request,
 	encodeBasicCredentials,
+	OAuth2RequestError,
 	sendJSONRequest,
-	sendTokenRequest,
 	sendTokenRevocationRequest,
 } from "./request.js";
+import type { DPoP } from "./dpop.js";
 import { importHMACSecret, importSigningKey, signJWT } from "./jwt.js";
-import { createS256CodeChallenge, type OAuth2Tokens } from "./tokens.js";
+import { OAuth2Tokens, createS256CodeChallenge } from "./tokens.js";
 
 export enum CodeChallengeMethod {
 	S256 = 0,
@@ -74,6 +75,8 @@ export interface OAuth2ClientOptions extends FetchOptions {
 	clientAssertionAudience?: string;
 	/** The private key used by `private_key_jwt`. */
 	clientAssertionKey?: SigningKey;
+	/** Send DPoP proofs to the token and PAR endpoints. */
+	dpop?: DPoP;
 }
 
 /**
@@ -147,7 +150,16 @@ export class OAuth2Client {
 	}
 
 	private get fetch(): typeof fetch {
-		return this.options.fetch ?? fetch;
+		let fetchFn = this.options.fetch ?? fetch;
+		let dpop = this.options.dpop;
+		if (!dpop) return fetchFn;
+		// Remember the DPoP nonces servers send back.
+		return (async (input: RequestInfo | URL, init?: RequestInit) => {
+			let response = await fetchFn(input, init);
+			let url = input instanceof Request ? input.url : input;
+			dpop.observe(url, response);
+			return response;
+		}) as typeof fetch;
 	}
 
 	createAuthorizationURL(
@@ -211,8 +223,9 @@ export class OAuth2Client {
 		if (codeVerifier !== null) {
 			body.set("code_verifier", codeVerifier);
 		}
-		let request = await this.createAuthenticatedRequest(tokenEndpoint, body);
-		return await sendTokenRequest(request, this.fetch);
+		return new OAuth2Tokens(
+			await this.sendTokenEndpointRequest(tokenEndpoint, body, "access_token"),
+		);
 	}
 
 	async refreshAccessToken(
@@ -227,8 +240,9 @@ export class OAuth2Client {
 		if (scopes.length > 0) {
 			body.set("scope", scopes.join(" "));
 		}
-		let request = await this.createAuthenticatedRequest(tokenEndpoint, body);
-		return await sendTokenRequest(request, this.fetch);
+		return new OAuth2Tokens(
+			await this.sendTokenEndpointRequest(tokenEndpoint, body, "access_token"),
+		);
 	}
 
 	async revokeToken(
@@ -255,8 +269,11 @@ export class OAuth2Client {
 		params: URLSearchParams,
 	): Promise<PushedAuthorizationResponse> {
 		let body = new URLSearchParams(params);
-		let request = await this.createAuthenticatedRequest(parEndpoint, body);
-		let data = await sendJSONRequest(request, this.fetch, "request_uri");
+		let data = await this.sendTokenEndpointRequest(
+			parEndpoint,
+			body,
+			"request_uri",
+		);
 		if (!("request_uri" in data) || typeof data.request_uri !== "string") {
 			throw new Error("Missing or invalid 'request_uri' field");
 		}
@@ -283,6 +300,40 @@ export class OAuth2Client {
 		);
 		let data = await sendJSONRequest(request, this.fetch, "active");
 		return parseTokenIntrospection(data);
+	}
+
+	/**
+	 * Send a request that accepts a DPoP proof (token and PAR endpoints).
+	 * When DPoP is on and the server asks for a nonce, the request is sent
+	 * once more with it.
+	 */
+	protected async sendTokenEndpointRequest(
+		endpoint: string,
+		body: URLSearchParams,
+		successField: string,
+	): Promise<object> {
+		let dpop = this.options.dpop;
+		let send = async () => {
+			let request = await this.createAuthenticatedRequest(
+				endpoint,
+				new URLSearchParams(body),
+			);
+			if (dpop) request.headers.set("DPoP", await dpop.proof("POST", endpoint));
+			return await sendJSONRequest(request, this.fetch, successField);
+		};
+
+		try {
+			return await send();
+		} catch (error) {
+			if (
+				dpop &&
+				error instanceof OAuth2RequestError &&
+				error.code === "use_dpop_nonce"
+			) {
+				return await send();
+			}
+			throw error;
+		}
 	}
 
 	/**

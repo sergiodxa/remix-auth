@@ -52,3 +52,4 @@ export {
 } from "./jwt.js";
 export { JWKSError, RemoteJWKSet } from "./jwks.js";
 export { type UserInfo, UserInfoError, fetchUserInfo } from "./userinfo.js";
+export { DPoP, type DPoPOptions } from "./dpop.js";
