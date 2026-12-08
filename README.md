@@ -662,14 +662,15 @@ Answer a `CSRFError` with a 403.
 Pass any [Standard Schema](https://standardschema.dev) (`remix/data-schema`, Zod, Valibot, ArkType...) as `schema`, and the callback receives the validated, typed output as `data`. A form that doesn't match throws a `ValidationError` before your callback runs, with the `issues` and a `fieldErrors()` helper. The form is turned into an object first: a field that appears once is a string (or a `File`), one that appears more than once is an array.
 
 ```ts
-import { z } from "zod";
+import { object, string } from "remix/data-schema";
+import { email, minLength } from "remix/data-schema/checks";
 import { FormStrategy, ValidationError } from "remix-auth/form";
 
 let strategy = new FormStrategy(
 	{
-		schema: z.object({
-			email: z.string().email(),
-			password: z.string().min(8),
+		schema: object({
+			email: string().pipe(email()),
+			password: string().pipe(minLength(8)),
 		}),
 	},
 	async ({ data }) => await login(data.email, data.password),
@@ -684,6 +685,35 @@ export async function action({ request }: Route.ActionArgs) {
 		}
 		throw error;
 	}
+}
+```
+
+`fieldErrors()` groups the messages by field name, so you can render each one next to its input. Issues that aren't about a single field are under the `""` key.
+
+```ts
+// error.fieldErrors()
+{
+	email: ["Expected valid email"],
+	password: ["Expected at least 8 characters"],
+}
+```
+
+```tsx
+export default function Login({ actionData }: Route.ComponentProps) {
+	let errors = actionData?.errors;
+	return (
+		<Form method="post">
+			<input type="email" name="email" />
+			{errors?.email?.map((message) => (
+				<p key={message}>{message}</p>
+			))}
+			<input type="password" name="password" />
+			{errors?.password?.map((message) => (
+				<p key={message}>{message}</p>
+			))}
+			<button>Sign in</button>
+		</Form>
+	);
 }
 ```
 
