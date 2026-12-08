@@ -621,6 +621,26 @@ let tokens = await strategy.waitForDeviceAuthorization(authorization);
 
 `waitForDeviceAuthorization` polls at the interval the provider asks for, slows down when told to, and throws an `OAuth2RequestError` with `access_denied` or `expired_token` when the user denies or the code expires. Pass `{ signal }` to cancel it.
 
+### Handle invalid form submissions
+
+`FormStrategy` only accepts form submissions: a request other than `GET` or `HEAD`, with an `application/x-www-form-urlencoded` or `multipart/form-data` body that can be parsed. Anything else, such as a JSON body, throws an `InvalidRequestError` before your callback runs. Answer it with a 400.
+
+```ts
+import { InvalidRequestError } from "remix-auth/form";
+
+export async function action({ request }: Route.ActionArgs) {
+	try {
+		let user = await authenticator.authenticate("user-pass", request);
+		// ...
+	} catch (error) {
+		if (error instanceof InvalidRequestError) {
+			return data({ error: "Invalid request" }, { status: 400 });
+		}
+		throw error;
+	}
+}
+```
+
 ### Create a strategy
 
 All strategies extend the `Strategy` abstract class exported by Remix Auth. You can create your own strategies by extending this class and implementing the `authenticate` method.
