@@ -33,6 +33,12 @@ export enum CodeChallengeMethod {
 export type TokenEndpointAuthMethod =
 	"client_secret_basic" | "client_secret_post";
 
+/**
+ * Tells the server which kind of token is being revoked or introspected, so
+ * it can look it up faster (RFC 7009 section 2.1).
+ */
+export type TokenTypeHint = "access_token" | "refresh_token";
+
 export class OAuth2Client {
 	clientId: string;
 	private clientPassword: string | null;
@@ -146,9 +152,11 @@ export class OAuth2Client {
 	async revokeToken(
 		tokenRevocationEndpoint: string,
 		token: string,
+		tokenTypeHint?: TokenTypeHint,
 	): Promise<void> {
 		let body = new URLSearchParams();
 		body.set("token", token);
+		if (tokenTypeHint) body.set("token_type_hint", tokenTypeHint);
 		this.setClientCredentialsInBody(body);
 		let request = createOAuth2Request(
 			tokenRevocationEndpoint,
