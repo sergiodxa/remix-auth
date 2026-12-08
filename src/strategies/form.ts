@@ -11,6 +11,60 @@ export class FormStrategy<SessionData> extends Strategy<
 	SessionData,
 	FormStrategy.CallbackOptions
 > {
+	protected options: FormStrategy.ConstructorOptions;
+
+	/**
+	 * @param callback Receives the form data and returns the session data
+	 */
+	constructor(
+		callback: Strategy.CallbackFunction<
+			SessionData,
+			FormStrategy.CallbackOptions
+		>,
+	);
+	/**
+	 * @param options Options for the strategy, such as CSRF protection
+	 * @param callback Receives the form data and returns the session data
+	 */
+	constructor(
+		options: FormStrategy.ConstructorOptions,
+		callback: Strategy.CallbackFunction<
+			SessionData,
+			FormStrategy.CallbackOptions
+		>,
+	);
+	constructor(
+		optionsOrCallback:
+			| FormStrategy.ConstructorOptions
+			| Strategy.CallbackFunction<SessionData, FormStrategy.CallbackOptions>,
+		callback?: Strategy.CallbackFunction<
+			SessionData,
+			FormStrategy.CallbackOptions
+		>,
+	) {
+		if (typeof optionsOrCallback === "function") {
+			super(optionsOrCallback);
+			this.options = {};
+		} else {
+			super(callback!);
+			this.options = optionsOrCallback;
+		}
+	}
+
+	/**
+	 * Throw a CSRFError when the browser says the request came from a site
+	 * that is not allowed.
+	 */
+	protected checkSecFetchSite(request: Request) {
+		if (this.options.csrf === false) return;
+		let site = request.headers.get("Sec-Fetch-Site");
+		if (site === null) return;
+		let allowed = this.options.csrf?.allow ?? DEFAULT_ALLOWED_SITES;
+		if (!allowed.includes(site as FormStrategy.SecFetchSite)) {
+			throw new CSRFError(site);
+		}
+	}
+
 	/**
 	 * This method handles the specific authentication flow for the strategy.
 	 * It extracts the necessary information from the request, validates it,
@@ -20,14 +74,25 @@ export class FormStrategy<SessionData> extends Strategy<
 	 * @returns A promise that resolves to the authenticated session data
 	 * @throws {BodyUsedError} If the request body was already consumed
 	 * @throws {InvalidRequestError} If the request is not a form submission
+	 * @throws {CSRFError} If the browser says the request came from another site
 	 * @throws Appropriate error if authentication fails
 	 */
 	override async authenticate(request: Request): Promise<SessionData> {
+		this.checkSecFetchSite(request);
 		if (request.bodyUsed) throw new BodyUsedError();
 		let form = await readForm(request.clone());
 		return await this.callback({ form, request });
 	}
 }
+
+/**
+ * The `Sec-Fetch-Site` values accepted by default: requests from your own
+ * origin, and requests the user started directly (`none`, e.g. a bookmark).
+ */
+const DEFAULT_ALLOWED_SITES: FormStrategy.SecFetchSite[] = [
+	"same-origin",
+	"none",
+];
 
 const FORM_CONTENT_TYPES = [
 	"application/x-www-form-urlencoded",
@@ -60,6 +125,22 @@ async function readForm(request: Request): Promise<FormData> {
 		throw new InvalidRequestError("The request body is not valid form data.", {
 			cause: error,
 		});
+	}
+}
+
+/**
+ * Thrown by FormStrategy when the browser reports, through the
+ * `Sec-Fetch-Site` header, that the form was submitted from a site that is
+ * not allowed: a cross-site request forgery (CSRF) attempt, such as login
+ * CSRF. Answer it with a 403 Forbidden.
+ */
+export class CSRFError extends Error {
+	override name = "CSRFError";
+
+	constructor(public secFetchSite: string) {
+		super(
+			`The form was submitted from a site that is not allowed (Sec-Fetch-Site: ${secFetchSite}).`,
+		);
 	}
 }
 
@@ -102,6 +183,29 @@ export class BodyUsedError extends Error {
 }
 
 export namespace FormStrategy {
+	/**
+	 * The values of the `Sec-Fetch-Site` request header.
+	 */
+	export type SecFetchSite =
+		"same-origin" | "same-site" | "cross-site" | "none";
+
+	export interface ConstructorOptions {
+		/**
+		 * Reject forms submitted from other sites, using the `Sec-Fetch-Site`
+		 * header browsers send. Requests without the header, from older
+		 * browsers or non-browser clients, are let through; combine it with
+		 * `SameSite` session cookies or a CSRF token in your app if you need
+		 * to cover them.
+		 *
+		 * Pass `false` to turn the check off, or `allow` to choose which
+		 * `Sec-Fetch-Site` values are accepted, e.g. add `same-site` if your
+		 * login form lives on another subdomain.
+		 *
+		 * @default { allow: ["same-origin", "none"] }
+		 */
+		csrf?: false | { allow?: SecFetchSite[] };
+	}
+
 	/**
 	 * Options that are passed to the callback function.
 	 */

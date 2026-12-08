@@ -1,5 +1,10 @@
 import { describe, expect, mock, test } from "bun:test";
-import { BodyUsedError, FormStrategy, InvalidRequestError } from "./form.js";
+import {
+	BodyUsedError,
+	CSRFError,
+	FormStrategy,
+	InvalidRequestError,
+} from "./form.js";
 
 describe(FormStrategy.name, () => {
 	test("authenticates with form data and request", async () => {
@@ -110,5 +115,61 @@ describe(FormStrategy.name, () => {
 		});
 
 		await expect(strategy.authenticate(request)).resolves.toBe("a");
+	});
+
+	describe("Sec-Fetch-Site", () => {
+		function submit(secFetchSite?: string) {
+			let headers = new Headers();
+			if (secFetchSite) headers.set("Sec-Fetch-Site", secFetchSite);
+			return new Request("https://example.com/login", {
+				method: "POST",
+				body: new URLSearchParams({ user: "a" }),
+				headers,
+			});
+		}
+
+		test.each(["same-origin", "none", undefined])(
+			"accepts %p by default",
+			async (site) => {
+				let strategy = new FormStrategy(async ({ form }) => form.get("user"));
+				await expect(strategy.authenticate(submit(site))).resolves.toBe("a");
+			},
+		);
+
+		test.each(["cross-site", "same-site"])(
+			"rejects %p by default",
+			async (site) => {
+				let callback = mock(async () => "a");
+				let strategy = new FormStrategy(callback);
+				let error = await strategy
+					.authenticate(submit(site))
+					.catch((error: unknown) => error);
+				expect(error).toBeInstanceOf(CSRFError);
+				expect((error as CSRFError).secFetchSite).toBe(site);
+				expect(callback).not.toHaveBeenCalled();
+			},
+		);
+
+		test("accepts the values in csrf.allow", async () => {
+			let strategy = new FormStrategy(
+				{ csrf: { allow: ["same-origin", "same-site"] } },
+				async ({ form }) => form.get("user"),
+			);
+			await expect(strategy.authenticate(submit("same-site"))).resolves.toBe(
+				"a",
+			);
+			await expect(strategy.authenticate(submit("none"))).rejects.toThrow(
+				CSRFError,
+			);
+		});
+
+		test("csrf: false turns the check off", async () => {
+			let strategy = new FormStrategy({ csrf: false }, async ({ form }) =>
+				form.get("user"),
+			);
+			await expect(strategy.authenticate(submit("cross-site"))).resolves.toBe(
+				"a",
+			);
+		});
 	});
 });
