@@ -8,6 +8,7 @@ import { arrayify } from "../lib/arrayify.js";
 import {
 	CodeChallengeMethod,
 	OAuth2Client,
+	OAuth2FetchError,
 	OAuth2RequestError,
 	type OAuth2Tokens,
 	type TokenEndpointAuthMethod,
@@ -22,6 +23,7 @@ type URLConstructor = ConstructorParameters<typeof URL>[0];
 const WELL_KNOWN = ".well-known/openid-configuration";
 
 export {
+	OAuth2FetchError,
 	OAuth2RequestError,
 	CodeChallengeMethod,
 	UnexpectedResponseError,

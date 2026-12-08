@@ -11,7 +11,7 @@ import { Cookie, SetCookie } from "@remix-run/headers";
 import { http, HttpResponse } from "msw";
 import { FetchInterceptor } from "@mswjs/interceptors/fetch/web";
 import { defineNetwork, InterceptorSource } from "msw/experimental";
-import { OAuth2Strategy } from "./oauth2.js";
+import { OAuth2FetchError, OAuth2Strategy } from "./oauth2.js";
 import { CodeVerifier, State, StateStore } from "../lib/state-store.js";
 
 const server = defineNetwork({
@@ -171,6 +171,29 @@ describe(OAuth2Strategy.name, () => {
 
 		await expect(strategy.authenticate(request)).rejects.toThrowError(
 			new RangeError("State in URL doesn't match state in cookie."),
+		);
+	});
+
+	test("throws OAuth2FetchError when the token endpoint can't be reached", async () => {
+		server.use(
+			http.post("https://example.app/token", () => HttpResponse.error()),
+		);
+
+		let strategy = new OAuth2Strategy<User>(options, verify);
+
+		let store = new StateStore();
+		store.set("random-state" as State, "random-code-verifier" as CodeVerifier);
+
+		let cookie = new Cookie();
+		cookie.set(store.toSetCookie().name as string, store.toString());
+
+		let request = new Request(
+			"https://example.com/callback?state=random-state&code=random-code",
+			{ headers: { cookie: cookie.toString() } },
+		);
+
+		await expect(strategy.authenticate(request)).rejects.toBeInstanceOf(
+			OAuth2FetchError,
 		);
 	});
 
