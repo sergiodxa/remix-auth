@@ -18,19 +18,36 @@ export enum CodeChallengeMethod {
 	Plain = 1,
 }
 
+/**
+ * How the client authenticates at the token, refresh and revocation
+ * endpoints when it has a client secret.
+ *
+ * - `client_secret_basic`: send `client_id` and `client_secret` in an HTTP
+ *   Basic `Authorization` header.
+ * - `client_secret_post`: send `client_id` and `client_secret` in the
+ *   request body.
+ *
+ * @see https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1
+ */
+export type TokenEndpointAuthMethod =
+	"client_secret_basic" | "client_secret_post";
+
 export class OAuth2Client {
 	clientId: string;
 	private clientPassword: string | null;
 	private redirectURI: string | null;
+	private tokenEndpointAuthMethod: TokenEndpointAuthMethod;
 
 	constructor(
 		clientId: string,
 		clientPassword: string | null,
 		redirectURI: string | null,
+		tokenEndpointAuthMethod: TokenEndpointAuthMethod = "client_secret_basic",
 	) {
 		this.clientId = clientId;
 		this.clientPassword = clientPassword;
 		this.redirectURI = redirectURI;
+		this.tokenEndpointAuthMethod = tokenEndpointAuthMethod;
 	}
 
 	createAuthorizationURL(
@@ -93,17 +110,9 @@ export class OAuth2Client {
 		if (codeVerifier !== null) {
 			body.set("code_verifier", codeVerifier);
 		}
-		if (this.clientPassword === null) {
-			body.set("client_id", this.clientId);
-		}
+		this.setClientCredentialsInBody(body);
 		let request = createOAuth2Request(tokenEndpoint, body);
-		if (this.clientPassword !== null) {
-			let encodedCredentials = encodeBasicCredentials(
-				this.clientId,
-				this.clientPassword,
-			);
-			request.headers.set("Authorization", `Basic ${encodedCredentials}`);
-		}
+		this.setClientCredentialsInHeader(request);
 		return await sendTokenRequest(request);
 	}
 
@@ -115,20 +124,12 @@ export class OAuth2Client {
 		let body = new URLSearchParams();
 		body.set("grant_type", "refresh_token");
 		body.set("refresh_token", refreshToken);
-		if (this.clientPassword === null) {
-			body.set("client_id", this.clientId);
-		}
+		this.setClientCredentialsInBody(body);
 		if (scopes.length > 0) {
 			body.set("scope", scopes.join(" "));
 		}
 		let request = createOAuth2Request(tokenEndpoint, body);
-		if (this.clientPassword !== null) {
-			let encodedCredentials = encodeBasicCredentials(
-				this.clientId,
-				this.clientPassword,
-			);
-			request.headers.set("Authorization", `Basic ${encodedCredentials}`);
-		}
+		this.setClientCredentialsInHeader(request);
 		return await sendTokenRequest(request);
 	}
 
@@ -138,17 +139,28 @@ export class OAuth2Client {
 	): Promise<void> {
 		let body = new URLSearchParams();
 		body.set("token", token);
+		this.setClientCredentialsInBody(body);
+		let request = createOAuth2Request(tokenRevocationEndpoint, body);
+		this.setClientCredentialsInHeader(request);
+		await sendTokenRevocationRequest(request);
+	}
+
+	private setClientCredentialsInBody(body: URLSearchParams): void {
 		if (this.clientPassword === null) {
 			body.set("client_id", this.clientId);
+		} else if (this.tokenEndpointAuthMethod === "client_secret_post") {
+			body.set("client_id", this.clientId);
+			body.set("client_secret", this.clientPassword);
 		}
-		let request = createOAuth2Request(tokenRevocationEndpoint, body);
-		if (this.clientPassword !== null) {
-			let encodedCredentials = encodeBasicCredentials(
-				this.clientId,
-				this.clientPassword,
-			);
-			request.headers.set("Authorization", `Basic ${encodedCredentials}`);
-		}
-		await sendTokenRevocationRequest(request);
+	}
+
+	private setClientCredentialsInHeader(request: Request): void {
+		if (this.clientPassword === null) return;
+		if (this.tokenEndpointAuthMethod !== "client_secret_basic") return;
+		let encodedCredentials = encodeBasicCredentials(
+			this.clientId,
+			this.clientPassword,
+		);
+		request.headers.set("Authorization", `Basic ${encodedCredentials}`);
 	}
 }

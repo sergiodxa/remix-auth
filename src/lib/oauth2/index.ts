@@ -6,7 +6,11 @@
  * copyright and permission notice that ships with this module.
  */
 
-export { CodeChallengeMethod, OAuth2Client } from "./client.js";
+export {
+	CodeChallengeMethod,
+	OAuth2Client,
+	type TokenEndpointAuthMethod,
+} from "./client.js";
 export {
 	OAuth2FetchError,
 	OAuth2RequestError,
