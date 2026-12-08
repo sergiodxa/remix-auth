@@ -34,20 +34,27 @@ export class FormStrategy<SessionData> extends Strategy<
 		>,
 	);
 	constructor(
-		optionsOrCallback:
-			| FormStrategy.ConstructorOptions
-			| Strategy.CallbackFunction<SessionData, FormStrategy.CallbackOptions>,
-		callback?: Strategy.CallbackFunction<
-			SessionData,
-			FormStrategy.CallbackOptions
-		>,
+		...args:
+			| [
+					callback: Strategy.CallbackFunction<
+						SessionData,
+						FormStrategy.CallbackOptions
+					>,
+			  ]
+			| [
+					options: FormStrategy.ConstructorOptions,
+					callback: Strategy.CallbackFunction<
+						SessionData,
+						FormStrategy.CallbackOptions
+					>,
+			  ]
 	) {
-		if (typeof optionsOrCallback === "function") {
-			super(optionsOrCallback);
+		if (args.length === 1) {
+			super(args[0]);
 			this.options = {};
 		} else {
-			super(callback!);
-			this.options = optionsOrCallback;
+			super(args[1]);
+			this.options = args[0];
 		}
 	}
 
@@ -60,7 +67,7 @@ export class FormStrategy<SessionData> extends Strategy<
 		let site = request.headers.get("Sec-Fetch-Site");
 		if (site === null) return;
 		let allowed = this.options.csrf?.allow ?? DEFAULT_ALLOWED_SITES;
-		if (!allowed.includes(site as FormStrategy.SecFetchSite)) {
+		if (!isSecFetchSite(site) || !allowed.includes(site)) {
 			throw new CSRFError(site);
 		}
 	}
@@ -93,6 +100,17 @@ const DEFAULT_ALLOWED_SITES: FormStrategy.SecFetchSite[] = [
 	"same-origin",
 	"none",
 ];
+
+const SEC_FETCH_SITES: readonly string[] = [
+	"same-origin",
+	"same-site",
+	"cross-site",
+	"none",
+] satisfies FormStrategy.SecFetchSite[];
+
+function isSecFetchSite(value: string): value is FormStrategy.SecFetchSite {
+	return SEC_FETCH_SITES.includes(value);
+}
 
 const FORM_CONTENT_TYPES = [
 	"application/x-www-form-urlencoded",
