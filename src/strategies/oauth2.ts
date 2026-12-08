@@ -15,6 +15,7 @@ import {
 	type TokenEndpointAuthMethod,
 	type ActiveTokenIntrospection,
 	type InactiveTokenIntrospection,
+	type SigningKey,
 	type TokenIntrospection,
 	type TokenTypeHint,
 	UnexpectedErrorResponseBodyError,
@@ -52,6 +53,7 @@ export {
 };
 
 export type {
+	SigningKey,
 	UserInfo,
 	FetchOptions,
 	IDTokenClaims,
@@ -99,6 +101,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 				fetch: options.fetch,
 				timeout: options.timeout,
 				clientAssertionAudience: options.clientAssertionAudience?.toString(),
+				clientAssertionKey: options.clientAssertionKey,
 			},
 		);
 	}
@@ -659,6 +662,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 					metadata.authorization_response_iss_parameter_supported,
 				tokenEndpointAuthMethod: pickTokenEndpointAuthMethod(
 					metadata.token_endpoint_auth_methods_supported,
+					options.clientAssertionKey !== undefined,
 				),
 				...options,
 			},
@@ -668,13 +672,18 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 }
 
 /**
- * Choose a client secret authentication method the provider supports,
- * preferring HTTP Basic. RFC 8414 says a provider that doesn't list any
- * supports client_secret_basic.
+ * Choose a client authentication method the provider supports. With a
+ * client assertion key private_key_jwt wins, otherwise HTTP Basic is
+ * preferred. RFC 8414 says a provider that doesn't list any supports
+ * client_secret_basic.
  */
 function pickTokenEndpointAuthMethod(
 	supported: string[] | undefined,
+	hasClientAssertionKey = false,
 ): TokenEndpointAuthMethod {
+	if (hasClientAssertionKey && supported?.includes("private_key_jwt")) {
+		return "private_key_jwt";
+	}
 	if (!supported || supported.includes("client_secret_basic")) {
 		return "client_secret_basic";
 	}
@@ -806,6 +815,9 @@ export namespace OAuth2Strategy {
 		 * - `client_secret_jwt`: send a short-lived JWT signed with the client
 		 *   secret (HS256) as `client_assertion` (RFC 7523). The secret itself
 		 *   never leaves your server.
+		 * - `private_key_jwt`: send a short-lived JWT signed with
+		 *   `clientAssertionKey` as `client_assertion` (RFC 7523). Set
+		 *   `clientSecret` to `null`; the provider knows your public key.
 		 *
 		 * When `clientSecret` is `null`, only `client_id` is sent in the body,
 		 * whatever this option says.
@@ -819,6 +831,18 @@ export namespace OAuth2Strategy {
 		 * @default the URL of the endpoint the request is sent to
 		 */
 		clientAssertionAudience?: URLConstructor;
+
+		/**
+		 * The private key that signs client assertions with `private_key_jwt`.
+		 *
+		 * @example
+		 * {
+		 *   key: JSON.parse(process.env.OAUTH_PRIVATE_JWK),
+		 *   alg: "ES256",
+		 *   kid: "2024-01",
+		 * }
+		 */
+		clientAssertionKey?: SigningKey;
 
 		/**
 		 * How the provider returns the authorization response.

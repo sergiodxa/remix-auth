@@ -245,6 +245,53 @@ describe("OAuth2Client token endpoint authentication", () => {
 				expect(jti).toBeString();
 			});
 
+			test("sends a client assertion signed with the private key with private_key_jwt", async () => {
+				let { privateKey, publicKey } = (await crypto.subtle.generateKey(
+					{ name: "ECDSA", namedCurve: "P-256" },
+					true,
+					["sign", "verify"],
+				)) as CryptoKeyPair;
+				let jwk = await crypto.subtle.exportKey("jwk", privateKey);
+
+				for (let key of [privateKey, jwk]) {
+					captured = [];
+					let client = new OAuth2Client(
+						"client-id",
+						null,
+						"https://app.example/callback",
+						"private_key_jwt",
+						{ clientAssertionKey: { key, alg: "ES256", kid: "k1" } },
+					);
+					await operation.run(client);
+					let { headers, body } = captured[0]!;
+
+					expect(headers.has("Authorization")).toBe(false);
+					expect(body.get("client_id")).toBe("client-id");
+					expect(body.get("client_assertion_type")).toBe(
+						"urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+					);
+					let jwt = decodeJWT(body.get("client_assertion")!);
+					expect(jwt.header).toMatchObject({ alg: "ES256", kid: "k1" });
+					expect(await verifyJWTSignature(jwt, publicKey)).toBe(true);
+					expect(jwt.payload).toMatchObject({
+						iss: "client-id",
+						sub: "client-id",
+					});
+				}
+			});
+
+			test("private_key_jwt without a key throws", async () => {
+				let client = new OAuth2Client(
+					"client-id",
+					null,
+					null,
+					"private_key_jwt",
+				);
+				await expect(operation.run(client)).rejects.toThrow(
+					"private_key_jwt requires a clientAssertionKey.",
+				);
+			});
+
 			for (let method of [
 				"client_secret_basic",
 				"client_secret_post",

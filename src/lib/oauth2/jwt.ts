@@ -218,3 +218,28 @@ export async function signJWT(
 	);
 	return `${signingInput}.${encodeBase64urlNoPadding(new Uint8Array(signature))}`;
 }
+
+const importedKeys = new WeakMap<JsonWebKey, Promise<CryptoKey>>();
+
+/**
+ * Get a CryptoKey to sign with `alg`, importing it if it's a private JWK.
+ */
+export function importSigningKey(signingKey: {
+	key: CryptoKey | JsonWebKey;
+	alg: string;
+}): Promise<CryptoKey> {
+	let { key, alg } = signingKey;
+	if (key instanceof CryptoKey) return Promise.resolve(key);
+	let imported = importedKeys.get(key);
+	if (!imported) {
+		imported = crypto.subtle.importKey(
+			"jwk",
+			key,
+			jwsAlgorithm(alg).importParams,
+			false,
+			["sign"],
+		);
+		importedKeys.set(key, imported);
+	}
+	return imported;
+}
