@@ -656,13 +656,16 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		let mtls =
 			tokenEndpointAuthMethod === "tls_client_auth" ||
 			tokenEndpointAuthMethod === "self_signed_tls_client_auth";
-		let alias = (name: string, fallback: string | undefined) =>
+		let alias = <T extends string | undefined>(
+			name: string,
+			fallback: T,
+		): string | T =>
 			(mtls ? metadata.mtls_endpoint_aliases?.[name] : undefined) ?? fallback;
 
 		return new this(
 			{
 				authorizationEndpoint: metadata.authorization_endpoint,
-				tokenEndpoint: alias("token_endpoint", metadata.token_endpoint)!,
+				tokenEndpoint: alias("token_endpoint", metadata.token_endpoint),
 				tokenRevocationEndpoint: alias(
 					"revocation_endpoint",
 					metadata.revocation_endpoint,

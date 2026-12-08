@@ -227,12 +227,12 @@ function endpointAliases(
 ): Record<string, string> | undefined {
 	let value = raw[key];
 	if (value === undefined) return undefined;
-	if (typeof value !== "object" || value === null || Array.isArray(value)) {
+	if (!isRecord(value)) {
 		throw new OAuth2DiscoveryError(`The ${key} must be an object.`);
 	}
 	let aliases: Record<string, string> = {};
 	for (let name of Object.keys(value)) {
-		aliases[name] = endpoint(value as Record<string, unknown>, name, true)!;
+		aliases[name] = requiredEndpoint(value, name);
 	}
 	return aliases;
 }
