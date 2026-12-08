@@ -2,6 +2,7 @@
  * Authorization server metadata discovery (OpenID Connect Discovery 1.0).
  */
 
+import { iife } from "@sdxc/iife";
 import { type FetchOptions, createTimeoutSignal } from "./request.js";
 
 const OPENID_CONFIGURATION = ".well-known/openid-configuration";
@@ -151,12 +152,13 @@ function endpoint(
 ): string | undefined {
 	if (!required && raw[key] === undefined) return undefined;
 	let value = requiredString(raw, key);
-	let url: URL;
-	try {
-		url = new URL(value);
-	} catch {
-		throw new OAuth2DiscoveryError(`The ${key} is not a valid URL: ${value}`);
-	}
+	let url = iife(() => {
+		try {
+			return new URL(value);
+		} catch {
+			throw new OAuth2DiscoveryError(`The ${key} is not a valid URL: ${value}`);
+		}
+	});
 	assertSecure(url, key);
 	return value;
 }
