@@ -59,7 +59,6 @@
 	"sideEffects": false,
 	"type": "module",
 	"dependencies": {
-		"@edgefirst-dev/data": "^0.0.4",
 		"@remix-run/headers": "^1.0.1",
 		"@remix-run/response": "^1.0.2",
 		"@sdxc/iife": "^2026.10.23",
