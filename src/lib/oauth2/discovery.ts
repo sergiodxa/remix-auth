@@ -21,6 +21,7 @@ export interface AuthorizationServerMetadata {
 	revocation_endpoint?: string;
 	code_challenge_methods_supported?: string[];
 	token_endpoint_auth_methods_supported?: string[];
+	authorization_response_iss_parameter_supported?: boolean;
 	/** The full metadata document, as returned by the provider. */
 	raw: Record<string, unknown>;
 }
@@ -102,6 +103,8 @@ function validateMetadata(
 			raw,
 			"token_endpoint_auth_methods_supported",
 		),
+		authorization_response_iss_parameter_supported:
+			raw.authorization_response_iss_parameter_supported === true,
 		raw,
 	};
 

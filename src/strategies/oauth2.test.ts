@@ -395,6 +395,47 @@ describe(OAuth2Strategy.name, () => {
 		});
 	});
 
+	describe("iss parameter (RFC 9207)", () => {
+		let issuerOptions = { ...options, issuer: "https://example.app" };
+
+		test("accepts a matching iss", async () => {
+			let strategy = new OAuth2Strategy(issuerOptions, async () => "ok");
+			let request = callbackRequest(
+				"https://example.com/callback?state=random-state&code=c&iss=https%3A%2F%2Fexample.app",
+			);
+			await expect(strategy.authenticate(request)).resolves.toBe("ok");
+		});
+
+		test("rejects a different iss, even with an error", async () => {
+			let strategy = new OAuth2Strategy(issuerOptions, async () => "ok");
+			let request = callbackRequest(
+				"https://example.com/callback?state=random-state&error=access_denied&iss=https%3A%2F%2Fevil.example",
+			);
+			await expect(strategy.authenticate(request)).rejects.toThrowError(
+				new RangeError(
+					"Issuer in the authorization response doesn't match the expected issuer.",
+				),
+			);
+		});
+
+		test("rejects a missing iss when it's required", async () => {
+			let strategy = new OAuth2Strategy(
+				{ ...issuerOptions, requireIssuerParameter: true },
+				async () => "ok",
+			);
+			await expect(strategy.authenticate(callbackRequest())).rejects.toThrow(
+				"Missing issuer in the authorization response.",
+			);
+		});
+
+		test("allows a missing iss by default", async () => {
+			let strategy = new OAuth2Strategy(issuerOptions, async () => "ok");
+			await expect(strategy.authenticate(callbackRequest())).resolves.toBe(
+				"ok",
+			);
+		});
+	});
+
 	test("calls verify with the tokens and request", async () => {
 		let strategy = new OAuth2Strategy<User>(options, verify);
 

@@ -223,6 +223,20 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			throw new RangeError("State in URL doesn't match state in cookie.");
 		}
 
+		// RFC 9207: the issuer in the response tells which provider sent it, so
+		// a response from another provider (a mix-up attack) is rejected
+		// before the code or error is used.
+		let iss = params.get("iss");
+		if (iss !== null) {
+			if (this.options.issuer && iss !== this.options.issuer) {
+				throw new RangeError(
+					"Issuer in the authorization response doesn't match the expected issuer.",
+				);
+			}
+		} else if (this.options.requireIssuerParameter) {
+			throw new ReferenceError("Missing issuer in the authorization response.");
+		}
+
 		let error = params.get("error");
 
 		if (error) {
@@ -416,6 +430,9 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 				// downgrading silently would weaken PKCE. Pass codeChallengeMethod
 				// to opt into plain for such a provider.
 				codeChallengeMethod: CodeChallengeMethod.S256,
+				issuer: metadata.issuer,
+				requireIssuerParameter:
+					metadata.authorization_response_iss_parameter_supported,
 				tokenEndpointAuthMethod: pickTokenEndpointAuthMethod(
 					metadata.token_endpoint_auth_methods_supported,
 				),
@@ -581,6 +598,23 @@ export namespace OAuth2Strategy {
 		 * @default "query"
 		 */
 		responseMode?: "query" | "form_post";
+
+		/**
+		 * The issuer identifier of the provider, e.g.
+		 * `https://accounts.google.com`. When the provider adds an `iss`
+		 * parameter to the authorization response (RFC 9207), it must match
+		 * this value. `discover` sets it from the provider metadata.
+		 */
+		issuer?: string;
+
+		/**
+		 * Reject authorization responses without an `iss` parameter. Turn it on
+		 * for providers that send it, to defend against mix-up attacks when you
+		 * use more than one provider. `discover` sets it from the provider's
+		 * `authorization_response_iss_parameter_supported`.
+		 * @default false
+		 */
+		requireIssuerParameter?: boolean;
 	}
 
 	/**
