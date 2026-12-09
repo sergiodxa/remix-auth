@@ -10,6 +10,7 @@ export {
 	CodeChallengeMethod,
 	OAuth2Client,
 	type TokenEndpointAuthMethod,
+	type TokenTypeHint,
 } from "./client.js";
 export {
 	type FetchOptions,

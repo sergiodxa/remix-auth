@@ -230,6 +230,44 @@ describe("OAuth2Client token endpoint authentication", () => {
 	}
 });
 
+describe("OAuth2Client revocation", () => {
+	const REVOCATION_ENDPOINT = "https://idp.example/revoke";
+
+	let body = new URLSearchParams();
+
+	const server = defineNetwork({
+		sources: [
+			new InterceptorSource({ interceptors: [new FetchInterceptor()] }),
+		],
+		handlers: [
+			http.post(REVOCATION_ENDPOINT, async ({ request }) => {
+				body = new URLSearchParams(await request.text());
+				return new HttpResponse(null, { status: 200 });
+			}),
+		],
+	});
+
+	beforeAll(async () => {
+		await server.enable();
+	});
+
+	afterAll(async () => {
+		await server.disable();
+	});
+
+	let client = new OAuth2Client("client-id", "secret", null);
+
+	test("sends token_type_hint when given", async () => {
+		await client.revokeToken(REVOCATION_ENDPOINT, "token", "refresh_token");
+		expect(body.get("token_type_hint")).toBe("refresh_token");
+	});
+
+	test("omits token_type_hint by default", async () => {
+		await client.revokeToken(REVOCATION_ENDPOINT, "token");
+		expect(body.has("token_type_hint")).toBe(false);
+	});
+});
+
 describe("OAuth2Client token responses", () => {
 	const TOKEN_ENDPOINT = "https://idp.example/token";
 

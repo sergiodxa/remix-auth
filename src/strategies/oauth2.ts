@@ -13,6 +13,7 @@ import {
 	OAuth2RequestError,
 	type OAuth2Tokens,
 	type TokenEndpointAuthMethod,
+	type TokenTypeHint,
 	UnexpectedErrorResponseBodyError,
 	UnexpectedResponseError,
 	createTimeoutSignal,
@@ -33,7 +34,12 @@ export {
 	StateStore,
 };
 
-export type { FetchOptions, OAuth2Tokens, TokenEndpointAuthMethod };
+export type {
+	FetchOptions,
+	OAuth2Tokens,
+	TokenEndpointAuthMethod,
+	TokenTypeHint,
+};
 
 /**
  * Valid prompt values for OIDC authentication requests.
@@ -309,18 +315,20 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 	 * Uses the token revocation endpoint of the identity provider to revoke the
 	 * access token and make it invalid.
 	 *
-	 * @param token The access token to revoke
+	 * @param token The access or refresh token to revoke
+	 * @param tokenTypeHint Whether `token` is an `access_token` or a
+	 * `refresh_token`, so the server can find it faster
 	 * @example
 	 * ```ts
 	 * // Get it from where you stored it
-	 * let accessToken = await getAccessToken();
-	 * await strategy.revokeToken(tokens.access_token);
+	 * let refreshToken = await getRefreshToken();
+	 * await strategy.revokeToken(refreshToken, "refresh_token");
 	 * ```
 	 */
-	public revokeToken(token: string) {
+	public revokeToken(token: string, tokenTypeHint?: TokenTypeHint) {
 		let endpoint = this.options.tokenRevocationEndpoint;
 		if (!endpoint) throw new Error("Token revocation endpoint is not set.");
-		return this.client.revokeToken(endpoint.toString(), token);
+		return this.client.revokeToken(endpoint.toString(), token, tokenTypeHint);
 	}
 
 	/**
