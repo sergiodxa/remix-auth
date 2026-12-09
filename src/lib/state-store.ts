@@ -11,6 +11,22 @@ export type State = string & { __brand: "State" };
 export type CodeVerifier = string & { __brand: "CodeVerifier" };
 
 /**
+ * Check that a value can be a state: a non-empty string of visible ASCII
+ * characters (RFC 6749 appendix A.5). An empty state never matches.
+ */
+export function isState(value: string): value is State {
+	return /^[\x20-\x7E]+$/.test(value);
+}
+
+/**
+ * Check that a value is a PKCE code verifier: 43 to 128 unreserved
+ * characters (RFC 7636 section 4.1).
+ */
+export function isCodeVerifier(value: string): value is CodeVerifier {
+	return /^[A-Za-z0-9\-._~]{43,128}$/.test(value);
+}
+
+/**
  * This class is used to store the state and code verifier for the OAuth2 flow.
  *
  * If the user is redirected to the authorization endpoint, we need to store the
@@ -56,9 +72,11 @@ export class StateStore {
 
 	constructor(params = new URLSearchParams()) {
 		for (let [key, value] of params) {
-			if (key === "state") continue;
-			this.states.add(key as State);
-			this.codeVerifiers.set(key as State, value as CodeVerifier);
+			// Skip anything that isn't a state and code verifier pair, such as a
+			// tampered cookie.
+			if (key === "state" || !isState(key) || !isCodeVerifier(value)) continue;
+			this.states.add(key);
+			this.codeVerifiers.set(key, value);
 		}
 	}
 
@@ -87,7 +105,9 @@ export class StateStore {
 	 * Check if the store has the given state
 	 */
 	has(state?: State) {
-		if (state) return this.states.has(state);
+		// Compare against undefined, not truthiness: an empty string is a state
+		// value (and never a valid one), not a request to check for any state.
+		if (state !== undefined) return this.states.has(state);
 		return this.states.size > 0;
 	}
 

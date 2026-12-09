@@ -132,7 +132,10 @@ describe(OAuth2Strategy.name, () => {
 		let strategy = new OAuth2Strategy<User>(options, verify);
 
 		let store = new StateStore();
-		store.set("random-state" as State, "random-code-verifier" as CodeVerifier);
+		store.set(
+			"random-state" as State,
+			"random-code-verifier-0123456789abcdefghijklmnop" as CodeVerifier,
+		);
 
 		let header = store.toSetCookie();
 		let cookie = new Cookie();
@@ -148,11 +151,37 @@ describe(OAuth2Strategy.name, () => {
 		);
 	});
 
+	test("rejects an empty state in the url, even with an error", async () => {
+		let strategy = new OAuth2Strategy<User>(options, verify);
+
+		let store = new StateStore();
+		store.set(
+			"random-state" as State,
+			"random-code-verifier-0123456789abcdefghijklmnop" as CodeVerifier,
+		);
+
+		let header = store.toSetCookie();
+		let cookie = new Cookie();
+		cookie.set(header.name as string, header.value as string);
+
+		let request = new Request(
+			"https://example.com/callback?state=&error=access_denied&error_description=planted",
+			{ headers: { Cookie: cookie.toString() } },
+		);
+
+		await expect(strategy.authenticate(request)).rejects.toThrowError(
+			new RangeError("State in URL doesn't match state in cookie."),
+		);
+	});
+
 	test("calls verify with the tokens and request", async () => {
 		let strategy = new OAuth2Strategy<User>(options, verify);
 
 		let store = new StateStore();
-		store.set("random-state" as State, "random-code-verifier" as CodeVerifier);
+		store.set(
+			"random-state" as State,
+			"random-code-verifier-0123456789abcdefghijklmnop" as CodeVerifier,
+		);
 
 		let cookie = new Cookie();
 		cookie.set(store.toSetCookie()?.name as string, store.toString());
@@ -174,7 +203,10 @@ describe(OAuth2Strategy.name, () => {
 		let strategy = new OAuth2Strategy<User>(options, verify);
 
 		let store = new StateStore();
-		store.set("random-state" as State, "random-code-verifier" as CodeVerifier);
+		store.set(
+			"random-state" as State,
+			"random-code-verifier-0123456789abcdefghijklmnop" as CodeVerifier,
+		);
 
 		let cookie = new Cookie();
 		cookie.set(store.toSetCookie()?.name as string, store.toString());
@@ -209,7 +241,10 @@ describe(OAuth2Strategy.name, () => {
 		);
 
 		let store = new StateStore();
-		store.set("random-state" as State, "random-code-verifier" as CodeVerifier);
+		store.set(
+			"random-state" as State,
+			"random-code-verifier-0123456789abcdefghijklmnop" as CodeVerifier,
+		);
 
 		let cookie = new Cookie();
 		cookie.set(store.toSetCookie()?.name as string, store.toString());
@@ -690,7 +725,10 @@ describe(OAuth2Strategy.name, () => {
 		let strategy = new OAuth2Strategy<User>(options, verify);
 
 		let planted = new StateStore();
-		planted.set("planted-state" as State, "planted-verifier" as CodeVerifier);
+		planted.set(
+			"planted-state" as State,
+			"planted-verifier-0123456789abcdefghijklmnopqr" as CodeVerifier,
+		);
 
 		let cookie = new Cookie();
 		cookie.set("oauth2", planted.toString());
@@ -721,7 +759,10 @@ describe(OAuth2Strategy.name, () => {
 		let state = new URLSearchParams(setCookie.value).get("state");
 
 		let planted = new StateStore();
-		planted.set("planted-state" as State, "planted-verifier" as CodeVerifier);
+		planted.set(
+			"planted-state" as State,
+			"planted-verifier-0123456789abcdefghijklmnopqr" as CodeVerifier,
+		);
 
 		let cookie = new Cookie();
 		cookie.set(setCookie.name as string, setCookie.value as string);
@@ -761,7 +802,10 @@ describe(OAuth2Strategy.name, () => {
 		);
 
 		let store = new StateStore();
-		store.set("random-state" as State, "random-code-verifier" as CodeVerifier);
+		store.set(
+			"random-state" as State,
+			"random-code-verifier-0123456789abcdefghijklmnop" as CodeVerifier,
+		);
 
 		let ignored = new Cookie();
 		ignored.set("oauth2", store.toString());
