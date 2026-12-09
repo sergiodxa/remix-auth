@@ -657,6 +657,16 @@ new FormStrategy({ csrf: false }, verify);
 
 Answer a `CSRFError` with a 403.
 
+### Consume the request body
+
+`FormStrategy` reads the form from a clone of the request, so you can still read the body after `authenticate`. That keeps a second copy of the body in memory. If you don't need the body afterwards (the callback gets `form`), set `consumeBody: true` to read the request itself, which helps with large forms such as file uploads.
+
+```ts
+new FormStrategy({ consumeBody: true }, async ({ form }) => {
+	// ...
+});
+```
+
 ### Validate the form with a schema
 
 Pass any [Standard Schema](https://standardschema.dev) (`remix/data-schema`, Zod, Valibot, ArkType...) as `schema`, and the callback receives the validated, typed output as `data`. A form that doesn't match throws a `FormValidationError` before your callback runs, with the `issues` and a `fieldErrors()` helper. The form is turned into an object first: a field that appears once is a string (or a `File`), one that appears more than once is an array.

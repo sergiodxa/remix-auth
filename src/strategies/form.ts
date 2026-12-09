@@ -106,7 +106,9 @@ export class FormStrategy<
 	override async authenticate(request: Request): Promise<SessionData> {
 		this.checkSecFetchSite(request);
 		if (request.bodyUsed) throw new BodyUsedError();
-		let form = await readForm(request.clone());
+		let form = await readForm(
+			this.options.consumeBody ? request : request.clone(),
+		);
 		let data = await this.validate(form);
 		// CallbackOptions<Schema> is a conditional type (no `data` without a
 		// schema), which TypeScript can't resolve while Schema is generic, so
@@ -293,6 +295,17 @@ export namespace FormStrategy {
 		 * a string (or File), one that appears more than once is an array.
 		 */
 		schema?: Schema;
+
+		/**
+		 * Read the form from the request itself instead of a clone. By default
+		 * the strategy reads a clone, so the body of the original request can
+		 * still be read after `authenticate`, at the cost of a second copy of
+		 * the body in memory. Set it to `true` when you don't need the body
+		 * afterwards (use `form` in the callback instead), e.g. for forms with
+		 * file uploads.
+		 * @default false
+		 */
+		consumeBody?: boolean;
 
 		/**
 		 * Reject forms submitted from other sites, using the `Sec-Fetch-Site`
