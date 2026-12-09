@@ -334,6 +334,8 @@ new OAuth2Strategy(
 );
 ```
 
+To keep the secret on your server, use `client_secret_jwt`: each request carries a short-lived JWT signed with the secret (HS256) as `client_assertion` (RFC 7523). Its `aud` is the URL of the endpoint the request goes to; set `clientAssertionAudience` if your provider expects something else, such as its issuer identifier.
+
 When `clientSecret` is `null` (a public client), only `client_id` is sent in the body, whatever this option says.
 
 ### Customize the requests sent to the OAuth2 provider
