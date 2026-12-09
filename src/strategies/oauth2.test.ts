@@ -140,6 +140,79 @@ describe(OAuth2Strategy.name, () => {
 		);
 	});
 
+	test("throws on the callback path without a state instead of starting", async () => {
+		let strategy = new OAuth2Strategy<User>(options, verify);
+
+		let request = new Request("https://example.com/callback?code=random-code");
+
+		expect(strategy.authenticate(request)).rejects.toThrowError(
+			new ReferenceError("Missing state on URL."),
+		);
+	});
+
+	test("starts the flow on another path even with a state parameter", async () => {
+		let strategy = new OAuth2Strategy<User>(options, verify);
+
+		let request = new Request("https://remix.auth/login?state=abc");
+
+		let response = await catchResponse(strategy.authenticate(request));
+		let redirect = new URL(response.headers.get("location")!);
+
+		expect(redirect.pathname).toBe("/authorize");
+		expect(redirect.searchParams.get("state")).not.toBe("abc");
+		expect(response.headers.get("set-cookie")).toContain("oauth2:");
+	});
+
+	test("matches the callback path with a trailing slash", async () => {
+		let strategy = new OAuth2Strategy<User>(options, verify);
+
+		let request = new Request(
+			"https://example.com/callback/?state=random-state&code=random-code",
+		);
+
+		expect(strategy.authenticate(request)).rejects.toThrowError(
+			new ReferenceError("Missing state on cookie."),
+		);
+	});
+
+	test("resolves a relative redirectURI against the request", async () => {
+		let strategy = new OAuth2Strategy<User>(
+			{ ...options, redirectURI: "/callback" },
+			verify,
+		);
+
+		expect(
+			strategy.authenticate(new Request("https://example.com/callback")),
+		).rejects.toThrowError(new ReferenceError("Missing state on URL."));
+
+		let response = await catchResponse(
+			strategy.authenticate(new Request("https://example.com/login?state=x")),
+		);
+		expect(new URL(response.headers.get("location")!).pathname).toBe(
+			"/authorize",
+		);
+	});
+
+	test("uses the state parameter when there's no redirectURI", async () => {
+		let strategy = new OAuth2Strategy<User>(
+			{ ...options, redirectURI: null },
+			verify,
+		);
+
+		expect(
+			strategy.authenticate(
+				new Request("https://remix.auth/login?state=random-state&code=c"),
+			),
+		).rejects.toThrowError(new ReferenceError("Missing state on cookie."));
+
+		let response = await catchResponse(
+			strategy.authenticate(new Request("https://remix.auth/login")),
+		);
+		expect(new URL(response.headers.get("location")!).pathname).toBe(
+			"/authorize",
+		);
+	});
+
 	test("throws if the state in the url doesn't match the state in the session", async () => {
 		let strategy = new OAuth2Strategy<User>(options, verify);
 

@@ -180,7 +180,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 
 		let stateFromURL = params.get("state");
 
-		if (stateFromURL === null) {
+		if (!this.isCallbackRequest(request, stateFromURL)) {
 			let { state, codeVerifier, nonce, url } =
 				await this.createAuthorizationURL(options.scopes);
 
@@ -266,6 +266,10 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			});
 		}
 
+		if (stateFromURL === null) {
+			throw new ReferenceError("Missing state on URL.");
+		}
+
 		let store = StateStore.fromRequest(
 			request,
 			this.cookieName,
@@ -334,6 +338,27 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		if (deleteCookie) headers.append("Set-Cookie", deleteCookie.toString());
 
 		return await this.callback({ request, tokens, headers });
+	}
+
+	/**
+	 * Whether the request is the provider's redirect back to the app, which
+	 * finishes the flow, or a request that starts it.
+	 *
+	 * With a `redirectURI`, only a request to its path is a callback. A
+	 * request to that path without a `state` fails instead of starting a new
+	 * flow, and a `state` parameter on any other path is ignored. Without a
+	 * `redirectURI`, a request with a `state` parameter is a callback.
+	 */
+	private isCallbackRequest(request: Request, state: string | null): boolean {
+		let { redirectURI } = this.options;
+		if (redirectURI === null || redirectURI === undefined) {
+			return state !== null;
+		}
+		let callbackPath = new URL(redirectURI, request.url).pathname;
+		return (
+			trimTrailingSlash(new URL(request.url).pathname) ===
+			trimTrailingSlash(callbackPath)
+		);
 	}
 
 	/**
@@ -1528,4 +1553,10 @@ export namespace OAuth2Strategy {
 		 */
 		resource?: string | string[];
 	}
+}
+
+function trimTrailingSlash(pathname: string): string {
+	return pathname.length > 1 && pathname.endsWith("/")
+		? pathname.slice(0, -1)
+		: pathname;
 }
