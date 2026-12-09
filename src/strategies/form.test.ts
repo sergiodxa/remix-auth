@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { BodyUsedError, FormStrategy } from "./form.js";
+import { describe, expect, mock, test } from "bun:test";
+import { BodyUsedError, FormStrategy, InvalidRequestError } from "./form.js";
 
 describe(FormStrategy.name, () => {
 	test("authenticates with form data and request", async () => {
@@ -63,5 +63,52 @@ describe(FormStrategy.name, () => {
 		await expect(strategy.authenticate(request)).resolves.toEqual({
 			username: "user",
 		});
+	});
+
+	test.each([
+		["a GET request", { method: "GET" }],
+		[
+			"a JSON body",
+			{
+				method: "POST",
+				body: "{}",
+				headers: { "Content-Type": "application/json" },
+			},
+		],
+		["a text body", { method: "POST", body: "user=a" }],
+		["no body", { method: "POST" }],
+		[
+			"a malformed multipart body",
+			{
+				method: "POST",
+				body: "not multipart",
+				headers: { "Content-Type": "multipart/form-data; boundary=x" },
+			},
+		],
+	] satisfies [string, RequestInit][])(
+		"throws InvalidRequestError for %s",
+		async (_, init) => {
+			let callback = mock(async () => ({ id: "1" }));
+			let strategy = new FormStrategy(callback);
+			let request = new Request("https://example.com/login", init);
+
+			await expect(strategy.authenticate(request)).rejects.toBeInstanceOf(
+				InvalidRequestError,
+			);
+			expect(callback).not.toHaveBeenCalled();
+		},
+	);
+
+	test("accepts a urlencoded body with a charset", async () => {
+		let strategy = new FormStrategy(async ({ form }) => form.get("user"));
+		let request = new Request("https://example.com/login", {
+			method: "POST",
+			body: "user=a",
+			headers: {
+				"Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+			},
+		});
+
+		await expect(strategy.authenticate(request)).resolves.toBe("a");
 	});
 });

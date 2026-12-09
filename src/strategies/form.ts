@@ -19,13 +19,59 @@ export class FormStrategy<SessionData> extends Strategy<
 	 * @param request - The incoming request to authenticate
 	 * @returns A promise that resolves to the authenticated session data
 	 * @throws {BodyUsedError} If the request body was already consumed
+	 * @throws {InvalidRequestError} If the request is not a form submission
 	 * @throws Appropriate error if authentication fails
 	 */
 	override async authenticate(request: Request): Promise<SessionData> {
 		if (request.bodyUsed) throw new BodyUsedError();
-		let form = await request.clone().formData();
+		let form = await readForm(request.clone());
 		return await this.callback({ form, request });
 	}
+}
+
+const FORM_CONTENT_TYPES = [
+	"application/x-www-form-urlencoded",
+	"multipart/form-data",
+];
+
+/**
+ * Read the form data of a request, or throw InvalidRequestError if it isn't
+ * a form submission with a valid body.
+ */
+async function readForm(request: Request): Promise<FormData> {
+	if (request.method === "GET" || request.method === "HEAD") {
+		throw new InvalidRequestError(
+			`FormStrategy expects a form submission, got a ${request.method} request.`,
+		);
+	}
+
+	let contentType = request.headers.get("Content-Type") ?? "";
+	let [essence = ""] = contentType.split(";");
+	let mediaType = essence.trim().toLowerCase();
+	if (!FORM_CONTENT_TYPES.includes(mediaType)) {
+		throw new InvalidRequestError(
+			`FormStrategy expects a form body (${FORM_CONTENT_TYPES.join(" or ")}), got ${mediaType ? `"${mediaType}"` : "no Content-Type"}.`,
+		);
+	}
+
+	try {
+		return await request.formData();
+	} catch (error) {
+		throw new InvalidRequestError("The request body is not valid form data.", {
+			cause: error,
+		});
+	}
+}
+
+/**
+ * Thrown by FormStrategy when the request is not a form submission: a GET or
+ * HEAD request, a body that isn't `application/x-www-form-urlencoded` or
+ * `multipart/form-data`, or a body that can't be parsed.
+ *
+ * Answer it with a 400 Bad Request.
+ */
+export class InvalidRequestError extends Error {
+	override name = "InvalidRequestError";
 }
 
 /**
