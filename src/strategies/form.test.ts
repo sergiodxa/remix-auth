@@ -3,6 +3,7 @@ import {
 	BodyUsedError,
 	CSRFError,
 	FormStrategy,
+	InvalidCredentialsError,
 	InvalidRequestError,
 	type StandardSchemaV1,
 	FormValidationError,
@@ -301,5 +302,22 @@ describe(FormStrategy.name, () => {
 			await expect(strategy.authenticate(request)).resolves.toBe("a");
 			expect(request.bodyUsed).toBe(true);
 		});
+	});
+
+	test("InvalidCredentialsError thrown by the callback reaches the caller", async () => {
+		let strategy = new FormStrategy(async () => {
+			throw new InvalidCredentialsError();
+		});
+		let request = new Request("https://example.com/login", {
+			method: "POST",
+			body: new URLSearchParams({ email: "a", password: "b" }),
+		});
+
+		let error = await strategy
+			.authenticate(request)
+			.catch((error: unknown) => error);
+
+		expect(error).toBeInstanceOf(InvalidCredentialsError);
+		expect((error as Error).message).toBe("Invalid credentials.");
 	});
 });

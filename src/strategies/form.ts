@@ -191,6 +191,31 @@ function formToObject(form: FormData) {
 }
 
 /**
+ * Throw it from your FormStrategy callback when the credentials are wrong,
+ * so your action can tell a failed login apart from other errors.
+ *
+ * Use it for every kind of failure (unknown user, wrong password, locked
+ * account...) with the same message, so the response doesn't reveal which
+ * accounts exist. Make the failures take the same time too: when the user
+ * doesn't exist, still compare the password against a dummy hash.
+ *
+ * @example
+ * new FormStrategy(async ({ form }) => {
+ *   let user = await db.user.findUnique({ where: { email } });
+ *   let valid = await bcrypt.compare(password, user?.password ?? DUMMY_HASH);
+ *   if (!user || !valid) throw new InvalidCredentialsError();
+ *   return user;
+ * });
+ */
+export class InvalidCredentialsError extends Error {
+	override name = "InvalidCredentialsError";
+
+	constructor(message = "Invalid credentials.", options?: ErrorOptions) {
+		super(message, options);
+	}
+}
+
+/**
  * Thrown by FormStrategy when the form doesn't pass the schema validation.
  * Read `issues` to show the user what to fix.
  *
