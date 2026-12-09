@@ -7,6 +7,7 @@ import type { SetCookieInit } from "@remix-run/headers";
 import { arrayify } from "../lib/arrayify.js";
 import {
 	CodeChallengeMethod,
+	type Fetch,
 	type FetchOptions,
 	OAuth2Client,
 	OAuth2FetchError,
@@ -30,6 +31,8 @@ import {
 	importHMACSecret,
 	importSigningKey,
 	signJWT,
+	DPoP,
+	type DPoPOptions,
 	validateIDTokenClaims,
 	verifyJWTSignature,
 	fetchUserInfo,
@@ -55,8 +58,10 @@ export {
 };
 
 export type {
+	DPoPOptions,
 	SigningKey,
 	UserInfo,
+	Fetch,
 	FetchOptions,
 	IDTokenClaims,
 	OAuth2Tokens,
@@ -84,6 +89,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 	OAuth2Strategy.CallbackOptions
 > {
 	protected client: OAuth2Client;
+	protected dpop: DPoP | undefined;
 
 	constructor(
 		protected options: OAuth2Strategy.ConstructorOptions,
@@ -93,6 +99,8 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		>,
 	) {
 		super(callback);
+
+		this.dpop = options.dpop ? new DPoP(options.dpop) : undefined;
 
 		this.client = new OAuth2Client(
 			options.clientId,
@@ -104,6 +112,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 				timeout: options.timeout,
 				clientAssertionAudience: options.clientAssertionAudience?.toString(),
 				clientAssertionKey: options.clientAssertionKey,
+				dpop: this.dpop,
 			},
 		);
 	}
@@ -175,6 +184,11 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			let audience = arrayify(options.audience ?? this.options.audience ?? []);
 			for (let aud of audience) {
 				if (aud.length > 0) url.searchParams.append("audience", aud);
+			}
+
+			if (this.dpop) {
+				// Bind the authorization code to the DPoP key.
+				url.searchParams.set("dpop_jkt", await this.dpop.thumbprint());
 			}
 
 			if (this.options.responseMode && this.options.responseMode !== "query") {
@@ -599,10 +613,40 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		let endpoint = this.options.userInfoEndpoint;
 		if (!endpoint) throw new Error("UserInfo endpoint is not set.");
 
-		let userInfo = await fetchUserInfo(endpoint.toString(), accessToken, {
-			fetch: this.options.fetch,
-			timeout: this.options.timeout,
-			tokenType: options.tokenType,
+		let tokenType = options.tokenType ?? (this.dpop ? "DPoP" : "Bearer");
+		let fetch = this.options.fetch ?? globalThis.fetch;
+		let dpop = tokenType.toLowerCase() === "dpop" ? this.dpop : undefined;
+		let nonceChanged = false;
+
+		let send = async () => {
+			let headers = new Headers();
+			if (dpop) {
+				headers.set(
+					"DPoP",
+					await dpop.proof("GET", endpoint.toString(), accessToken),
+				);
+			}
+			return await fetchUserInfo(endpoint.toString(), accessToken, {
+				fetch: async (input, init) => {
+					let response = await fetch(input, init);
+					nonceChanged = dpop?.observe(endpoint.toString(), response) ?? false;
+					return response;
+				},
+				timeout: this.options.timeout,
+				tokenType,
+				headers,
+			});
+		};
+
+		let userInfo = await iife(async () => {
+			try {
+				return await send();
+			} catch (error) {
+				// A resource server asks for a DPoP nonce with a 401 and DPoP-Nonce.
+				if (!(error instanceof UnexpectedResponseError)) throw error;
+				if (error.status !== 401 || !nonceChanged) throw error;
+				return await send();
+			}
 		});
 
 		if (
@@ -615,6 +659,33 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		}
 
 		return userInfo;
+	}
+
+	/**
+	 * Create a DPoP proof to send, as the `DPoP` header, with a request that
+	 * uses a DPoP-bound access token. Requires the `dpop` option.
+	 *
+	 * @param method The HTTP method of the request
+	 * @param url The URL of the request
+	 * @param accessToken The access token sent in `Authorization: DPoP <token>`
+	 * @example
+	 * ```ts
+	 * let url = "https://api.example.com/me";
+	 * let response = await fetch(url, {
+	 *   headers: {
+	 *     Authorization: `DPoP ${accessToken}`,
+	 *     DPoP: await strategy.dpopProof("GET", url, accessToken),
+	 *   },
+	 * });
+	 * ```
+	 */
+	public async dpopProof(
+		method: string,
+		url: URLConstructor,
+		accessToken?: string,
+	): Promise<string> {
+		if (!this.dpop) throw new Error("DPoP is not enabled.");
+		return await this.dpop.proof(method, url, accessToken);
 	}
 
 	/**
@@ -1063,6 +1134,27 @@ export namespace OAuth2Strategy {
 		 * it with `pushedAuthorizationRequests` to push the signed request.
 		 */
 		requestObjectSigningKey?: SigningKey;
+
+		/**
+		 * Bind tokens to a key pair with DPoP (RFC 9449). The token and PAR
+		 * requests carry a DPoP proof, the authorization request carries the
+		 * key thumbprint as `dpop_jkt`, and `userInfo()` sends DPoP-bound
+		 * tokens with a proof. Use `dpopProof()` for your own API requests.
+		 * Server nonces (`use_dpop_nonce`) are handled.
+		 *
+		 * The public key must be extractable, the private key needn't be.
+		 *
+		 * @example
+		 * {
+		 *   alg: "ES256",
+		 *   keyPair: await crypto.subtle.generateKey(
+		 *     { name: "ECDSA", namedCurve: "P-256" },
+		 *     false,
+		 *     ["sign", "verify"],
+		 *   ),
+		 * }
+		 */
+		dpop?: DPoPOptions;
 	}
 
 	/**
