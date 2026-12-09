@@ -9,6 +9,7 @@
 export {
 	CodeChallengeMethod,
 	OAuth2Client,
+	type DeviceAuthorization,
 	type OAuth2ClientOptions,
 	type PushedAuthorizationResponse,
 	type SigningKey,

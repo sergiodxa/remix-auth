@@ -16,6 +16,7 @@ import {
 	type TokenEndpointAuthMethod,
 	type ActiveTokenIntrospection,
 	type InactiveTokenIntrospection,
+	type DeviceAuthorization,
 	type SigningKey,
 	type TokenIntrospection,
 	type TokenTypeHint,
@@ -58,6 +59,7 @@ export {
 };
 
 export type {
+	DeviceAuthorization,
 	DPoPOptions,
 	SigningKey,
 	UserInfo,
@@ -652,6 +654,94 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 	}
 
 	/**
+	 * Start the device authorization grant (RFC 8628), for devices that can't
+	 * show a browser, such as a CLI or a TV. Show the user `user_code` and
+	 * `verification_uri`, then call `waitForDeviceAuthorization`.
+	 *
+	 * @example
+	 * ```ts
+	 * let authorization = await strategy.requestDeviceAuthorization();
+	 * console.log(`Go to ${authorization.verification_uri} and enter ${authorization.user_code}`);
+	 * let tokens = await strategy.waitForDeviceAuthorization(authorization);
+	 * ```
+	 */
+	public requestDeviceAuthorization(
+		options: Pick<
+			OAuth2Strategy.AuthenticateOptions,
+			"scopes" | "resource" | "audience"
+		> = {},
+	): Promise<DeviceAuthorization> {
+		let endpoint = this.options.deviceAuthorizationEndpoint;
+		if (!endpoint) throw new Error("Device authorization endpoint is not set.");
+
+		let params = resourceParams(options.resource ?? this.options.resource);
+		let scopes = arrayify(options.scopes ?? this.options.scopes ?? []);
+		if (scopes.length > 0) params.set("scope", scopes.join(" "));
+		for (let audience of arrayify(
+			options.audience ?? this.options.audience ?? [],
+		)) {
+			if (audience.length > 0) params.append("audience", audience);
+		}
+
+		return this.client.deviceAuthorization(endpoint.toString(), params);
+	}
+
+	/**
+	 * Ask the token endpoint once whether the user approved the device.
+	 * Throws an OAuth2RequestError with code `authorization_pending` or
+	 * `slow_down` while waiting, and `access_denied` or `expired_token` when
+	 * it's over. Prefer `waitForDeviceAuthorization`, which handles those.
+	 */
+	public pollDeviceAuthorization(deviceCode: string) {
+		let params = new URLSearchParams({ device_code: deviceCode });
+		return this.client.grant(
+			this.options.tokenEndpoint.toString(),
+			"urn:ietf:params:oauth:grant-type:device_code",
+			params,
+		);
+	}
+
+	/**
+	 * Poll the token endpoint until the user approves or denies the device,
+	 * or the codes expire, waiting the interval the provider asks for and
+	 * slowing down when told to.
+	 *
+	 * @param authorization The result of `requestDeviceAuthorization`
+	 * @param options.signal Abort the wait, e.g. when the user cancels
+	 * @throws OAuth2RequestError with `access_denied` or `expired_token`
+	 */
+	public async waitForDeviceAuthorization(
+		authorization: DeviceAuthorization,
+		options: { signal?: AbortSignal } = {},
+	): Promise<OAuth2Tokens> {
+		let interval = (authorization.interval ?? 5) * 1000;
+		let deadline = Date.now() + authorization.expires_in * 1000;
+
+		while (true) {
+			await sleep(interval, options.signal);
+			if (Date.now() > deadline) {
+				throw new OAuth2RequestError(
+					"expired_token",
+					"The device code expired before the user approved it.",
+					null,
+					null,
+				);
+			}
+			try {
+				return await this.pollDeviceAuthorization(authorization.device_code);
+			} catch (error) {
+				if (!(error instanceof OAuth2RequestError)) throw error;
+				if (error.code === "authorization_pending") continue;
+				if (error.code === "slow_down") {
+					interval += 5000;
+					continue;
+				}
+				throw error;
+			}
+		}
+	}
+
+	/**
 	 * Uses the token revocation endpoint of the identity provider to revoke the
 	 * access token and make it invalid.
 	 *
@@ -925,6 +1015,10 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 				),
 				pushedAuthorizationRequests:
 					metadata.require_pushed_authorization_requests,
+				deviceAuthorizationEndpoint: alias(
+					"device_authorization_endpoint",
+					metadata.device_authorization_endpoint,
+				),
 				introspectionEndpoint: alias(
 					"introspection_endpoint",
 					metadata.introspection_endpoint,
@@ -963,6 +1057,25 @@ function pickTokenEndpointAuthMethod(
 	if (supported.includes("client_secret_post")) return "client_secret_post";
 	if (supported.includes("client_secret_jwt")) return "client_secret_jwt";
 	return "client_secret_basic";
+}
+
+function sleep(ms: number, signal?: AbortSignal) {
+	return new Promise<void>((resolve, reject) => {
+		if (!signal) {
+			setTimeout(resolve, ms);
+			return;
+		}
+		signal.throwIfAborted();
+		let onAbort = () => {
+			clearTimeout(timer);
+			reject(signal.reason);
+		};
+		let timer = setTimeout(() => {
+			signal.removeEventListener("abort", onAbort);
+			resolve();
+		}, ms);
+		signal.addEventListener("abort", onAbort, { once: true });
+	});
 }
 
 /**
@@ -1237,6 +1350,13 @@ export namespace OAuth2Strategy {
 		 * }
 		 */
 		dpop?: DPoPOptions;
+
+		/**
+		 * The RFC 8628 device authorization endpoint, used by
+		 * `requestDeviceAuthorization()`. `discover` sets it from
+		 * `device_authorization_endpoint`.
+		 */
+		deviceAuthorizationEndpoint?: URLConstructor;
 	}
 
 	/**
