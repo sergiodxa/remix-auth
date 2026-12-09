@@ -20,6 +20,7 @@ export interface AuthorizationServerMetadata {
 	token_endpoint: string;
 	revocation_endpoint?: string;
 	code_challenge_methods_supported?: string[];
+	token_endpoint_auth_methods_supported?: string[];
 	/** The full metadata document, as returned by the provider. */
 	raw: Record<string, unknown>;
 }
@@ -96,6 +97,10 @@ function validateMetadata(
 		code_challenge_methods_supported: stringArray(
 			raw,
 			"code_challenge_methods_supported",
+		),
+		token_endpoint_auth_methods_supported: stringArray(
+			raw,
+			"token_endpoint_auth_methods_supported",
 		),
 		raw,
 	};

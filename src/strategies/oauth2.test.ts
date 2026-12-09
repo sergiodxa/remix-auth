@@ -541,6 +541,51 @@ describe(OAuth2Strategy.name, () => {
 		expect(redirect.searchParams.get("code_challenge_method")).toBe("S256");
 	});
 
+	test.each([
+		[undefined, "client_secret_basic"],
+		[["client_secret_post", "client_secret_basic"], "client_secret_basic"],
+		[["private_key_jwt", "client_secret_post"], "client_secret_post"],
+	] as const)(
+		"discover picks the token endpoint auth method from %p",
+		async (supported, expected) => {
+			let body: URLSearchParams | undefined;
+			let headers: Headers | undefined;
+			let fetch = async (input: RequestInfo | URL) => {
+				if (input instanceof Request) {
+					headers = input.headers;
+					body = new URLSearchParams(await input.text());
+					return Response.json({ access_token: "a", token_type: "Bearer" });
+				}
+				return Response.json({
+					issuer: "https://idp.example",
+					authorization_endpoint: "https://idp.example/authorize",
+					token_endpoint: "https://idp.example/token",
+					token_endpoint_auth_methods_supported: supported,
+				});
+			};
+
+			let strategy = await OAuth2Strategy.discover(
+				"https://idp.example",
+				{
+					clientId: options.clientId,
+					clientSecret: options.clientSecret,
+					redirectURI: options.redirectURI,
+					scopes: options.scopes,
+					fetch: fetch as unknown as typeof globalThis.fetch,
+				},
+				verify,
+			);
+
+			await strategy.refreshToken("refresh");
+
+			if (expected === "client_secret_basic") {
+				expect(headers?.get("Authorization")).toStartWith("Basic ");
+			} else {
+				expect(body?.get("client_secret")).toBe(options.clientSecret);
+			}
+		},
+	);
+
 	test("discover in a subclass returns the subclass", async () => {
 		class SubStrategy<U> extends OAuth2Strategy<U> {}
 

@@ -322,7 +322,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 
 ### Choose how the OAuth2 client authenticates
 
-By default, `OAuth2Strategy` sends the client ID and secret to the token endpoint in an HTTP Basic `Authorization` header (`client_secret_basic`). If your provider expects them in the request body, set `tokenEndpointAuthMethod` to `client_secret_post`. This applies to the code exchange, `refreshToken` and `revokeToken`, and also works with `OAuth2Strategy.discover`.
+By default, `OAuth2Strategy` sends the client ID and secret to the token endpoint in an HTTP Basic `Authorization` header (`client_secret_basic`). If your provider expects them in the request body, set `tokenEndpointAuthMethod` to `client_secret_post`. This applies to the code exchange, `refreshToken` and `revokeToken`, and also works with `OAuth2Strategy.discover`. If you don't set it, `discover` picks one from the provider's `token_endpoint_auth_methods_supported`, preferring `client_secret_basic`.
 
 ```ts
 // Auth0 application with "Client Secret (Post)" as the authentication method
