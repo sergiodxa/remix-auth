@@ -714,6 +714,36 @@ describe(OAuth2Strategy.name, () => {
 		});
 	});
 
+	test("builds the RP-initiated logout URL", () => {
+		let strategy = new OAuth2Strategy(
+			{ ...options, endSessionEndpoint: "https://example.app/logout" },
+			verify,
+		);
+
+		let url = strategy.logoutURL({
+			idTokenHint: "id-token",
+			postLogoutRedirectURI: "https://example.com/bye",
+			state: "s",
+			uiLocales: ["en", "es"],
+		});
+
+		expect(url.origin + url.pathname).toBe("https://example.app/logout");
+		expect(Object.fromEntries(url.searchParams)).toEqual({
+			client_id: options.clientId,
+			id_token_hint: "id-token",
+			post_logout_redirect_uri: "https://example.com/bye",
+			state: "s",
+			ui_locales: "en es",
+		});
+	});
+
+	test("logoutURL throws without an end session endpoint", () => {
+		let strategy = new OAuth2Strategy(options, verify);
+		expect(() => strategy.logoutURL()).toThrow(
+			"End session endpoint is not set.",
+		);
+	});
+
 	test("calls verify with the tokens and request", async () => {
 		let strategy = new OAuth2Strategy<User>(options, verify);
 

@@ -515,6 +515,50 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 	}
 
 	/**
+	 * Build the URL to log the user out of the provider (OpenID Connect
+	 * RP-Initiated Logout). Redirect the user to it after you end your own
+	 * session.
+	 *
+	 * @example
+	 * ```ts
+	 * export async function action({ request }: Route.ActionArgs) {
+	 *   let session = await sessionStorage.getSession(request.headers.get("cookie"));
+	 *   let url = strategy.logoutURL({
+	 *     idTokenHint: session.get("idToken"),
+	 *     postLogoutRedirectURI: "https://example.com/",
+	 *   });
+	 *   return redirect(url.toString(), {
+	 *     headers: { "Set-Cookie": await sessionStorage.destroySession(session) },
+	 *   });
+	 * }
+	 * ```
+	 */
+	public logoutURL(options: OAuth2Strategy.LogoutOptions = {}): URL {
+		let endpoint = this.options.endSessionEndpoint;
+		if (!endpoint) throw new Error("End session endpoint is not set.");
+
+		let url = new URL(endpoint);
+		url.searchParams.set("client_id", this.options.clientId);
+		if (options.idTokenHint) {
+			url.searchParams.set("id_token_hint", options.idTokenHint);
+		}
+		if (options.logoutHint) {
+			url.searchParams.set("logout_hint", options.logoutHint);
+		}
+		if (options.postLogoutRedirectURI) {
+			url.searchParams.set(
+				"post_logout_redirect_uri",
+				options.postLogoutRedirectURI.toString(),
+			);
+		}
+		if (options.state) url.searchParams.set("state", options.state);
+		if (options.uiLocales) {
+			url.searchParams.set("ui_locales", arrayify(options.uiLocales).join(" "));
+		}
+		return url;
+	}
+
+	/**
 	 * Discover the OAuth2 issuer and create a new OAuth2Strategy instance from
 	 * the OIDC configuration that is returned.
 	 *
@@ -571,6 +615,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 				tokenRevocationEndpoint: metadata.revocation_endpoint,
 				jwksURI: metadata.jwks_uri,
 				userInfoEndpoint: metadata.userinfo_endpoint,
+				endSessionEndpoint: metadata.end_session_endpoint,
 				// Always default to S256, even when the provider only lists plain:
 				// downgrading silently would weaken PKCE. Pass codeChallengeMethod
 				// to opt into plain for such a provider.
@@ -788,6 +833,31 @@ export namespace OAuth2Strategy {
 		 * from the provider's `userinfo_endpoint`.
 		 */
 		userInfoEndpoint?: URLConstructor;
+
+		/**
+		 * The OIDC end session endpoint, used by `logoutURL()`. `discover` sets
+		 * it from the provider's `end_session_endpoint`.
+		 */
+		endSessionEndpoint?: URLConstructor;
+	}
+
+	/**
+	 * Options for `logoutURL()` (OpenID Connect RP-Initiated Logout 1.0).
+	 */
+	export interface LogoutOptions {
+		/** The ID token you got at login, so the provider knows the session. */
+		idTokenHint?: string;
+		/** A hint about the user logging out, e.g. their email. */
+		logoutHint?: string;
+		/**
+		 * Where to send the user after logging out. It must be registered with
+		 * the provider.
+		 */
+		postLogoutRedirectURI?: URLConstructor;
+		/** An opaque value the provider passes back to postLogoutRedirectURI. */
+		state?: string;
+		/** Preferred locales for the logout UI. */
+		uiLocales?: string | string[];
 	}
 
 	/**
