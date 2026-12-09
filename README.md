@@ -352,6 +352,26 @@ new OAuth2Strategy(
 );
 ```
 
+### Delete the OAuth2 state cookie after the callback
+
+`OAuth2Strategy` keeps the state and PKCE code verifier of each flow in a short-lived cookie. Once the callback succeeds, the callback receives `headers` with a `Set-Cookie` that deletes it. Return them from your callback and add them to your response.
+
+```ts
+let strategy = new OAuth2Strategy(options, async ({ tokens, headers }) => {
+	return { user: await getUser(tokens), headers };
+});
+
+export async function loader({ request }: Route.LoaderArgs) {
+	let { user, headers } = await authenticator.authenticate("provider", request);
+	let session = await sessionStorage.getSession(request.headers.get("cookie"));
+	session.set("user", user);
+	headers.append("Set-Cookie", await sessionStorage.commitSession(session));
+	return redirect("/dashboard", { headers });
+}
+```
+
+If you don't, the cookie expires on its own after five minutes.
+
 ### Create a strategy
 
 All strategies extend the `Strategy` abstract class exported by Remix Auth. You can create your own strategies by extending this class and implementing the `authenticate` method.

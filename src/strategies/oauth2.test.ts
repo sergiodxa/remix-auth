@@ -262,6 +262,22 @@ describe(OAuth2Strategy.name, () => {
 		expect(customFetch).toHaveBeenCalledTimes(1);
 	});
 
+	test("passes headers that delete the state cookie to the callback", async () => {
+		let strategy = new OAuth2Strategy(options, async ({ headers }) => headers);
+
+		let request = callbackRequest();
+		let cookieName = new Cookie(request.headers.get("cookie")!).names[0]!;
+
+		let headers = await strategy.authenticate(request);
+		let setCookie = new SetCookie(headers.get("Set-Cookie")!);
+
+		expect(setCookie.name).toBe(cookieName);
+		expect(setCookie.value).toBe("");
+		expect(setCookie.maxAge).toBe(0);
+		expect(setCookie.secure).toBe(true);
+		expect(setCookie.path).toBe("/");
+	});
+
 	test("calls verify with the tokens and request", async () => {
 		let strategy = new OAuth2Strategy<User>(options, verify);
 
