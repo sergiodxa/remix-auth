@@ -200,6 +200,68 @@ describe(OAuth2Strategy.name, () => {
 		);
 	});
 
+	test("uses the custom fetch for the token request", async () => {
+		let customFetch = mock(async (input: RequestInfo | URL) => {
+			let request = input as Request;
+			expect(request.url).toBe(options.tokenEndpoint);
+			return Response.json({ access_token: "custom", token_type: "Bearer" });
+		});
+
+		let strategy = new OAuth2Strategy(
+			{ ...options, fetch: customFetch as unknown as typeof fetch },
+			async ({ tokens }) => tokens.accessToken(),
+		);
+
+		await expect(strategy.authenticate(callbackRequest())).resolves.toBe(
+			"custom",
+		);
+		expect(customFetch).toHaveBeenCalledTimes(1);
+	});
+
+	test("aborts the token request after the timeout", async () => {
+		let slowFetch = (async (input: RequestInfo | URL) => {
+			let signal = (input as Request).signal;
+			return await new Promise<Response>((_, reject) => {
+				signal.addEventListener("abort", () => reject(signal.reason));
+			});
+		}) as typeof fetch;
+
+		let strategy = new OAuth2Strategy<User>(
+			{ ...options, fetch: slowFetch, timeout: 10 },
+			verify,
+		);
+
+		await expect(
+			strategy.authenticate(callbackRequest()),
+		).rejects.toBeInstanceOf(OAuth2FetchError);
+	});
+
+	test("discover uses the custom fetch", async () => {
+		let customFetch = mock(async (input: RequestInfo | URL) => {
+			expect(String(input)).toBe(
+				"https://idp.example/.well-known/openid-configuration",
+			);
+			return Response.json({
+				authorization_endpoint: "https://idp.example/authorize",
+				token_endpoint: "https://idp.example/token",
+			});
+		});
+
+		await OAuth2Strategy.discover(
+			"https://idp.example",
+			{
+				clientId: options.clientId,
+				clientSecret: options.clientSecret,
+				redirectURI: options.redirectURI,
+				scopes: options.scopes,
+				fetch: customFetch as unknown as typeof fetch,
+			},
+			verify,
+		);
+
+		expect(customFetch).toHaveBeenCalledTimes(1);
+	});
+
 	test("calls verify with the tokens and request", async () => {
 		let strategy = new OAuth2Strategy<User>(options, verify);
 
@@ -882,6 +944,18 @@ describe(OAuth2Strategy.name, () => {
 		expect(redirect.searchParams.get("ui_locales")).toBe("en-US fr-FR");
 	});
 });
+
+function callbackRequest(
+	url = "https://example.com/callback?state=random-state&code=random-code",
+	state = "random-state",
+	verifier = "random-code-verifier-0123456789abcdefghijklmnop",
+) {
+	let store = new StateStore();
+	store.set(state as State, verifier as CodeVerifier);
+	let cookie = new Cookie();
+	cookie.set(store.toSetCookie().name as string, store.toString());
+	return new Request(url, { headers: { cookie: cookie.toString() } });
+}
 
 function isResponse(value: unknown): value is Response {
 	return value instanceof Response;

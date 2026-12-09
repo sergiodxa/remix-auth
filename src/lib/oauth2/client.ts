@@ -6,6 +6,7 @@
  */
 
 import {
+	type FetchOptions,
 	createOAuth2Request,
 	encodeBasicCredentials,
 	sendTokenRequest,
@@ -37,17 +38,24 @@ export class OAuth2Client {
 	private clientPassword: string | null;
 	private redirectURI: string | null;
 	private tokenEndpointAuthMethod: TokenEndpointAuthMethod;
+	private fetchOptions: FetchOptions;
 
 	constructor(
 		clientId: string,
 		clientPassword: string | null,
 		redirectURI: string | null,
 		tokenEndpointAuthMethod: TokenEndpointAuthMethod = "client_secret_basic",
+		fetchOptions: FetchOptions = {},
 	) {
 		this.clientId = clientId;
 		this.clientPassword = clientPassword;
 		this.redirectURI = redirectURI;
 		this.tokenEndpointAuthMethod = tokenEndpointAuthMethod;
+		this.fetchOptions = fetchOptions;
+	}
+
+	private get fetch(): typeof fetch {
+		return this.fetchOptions.fetch ?? fetch;
 	}
 
 	createAuthorizationURL(
@@ -111,9 +119,9 @@ export class OAuth2Client {
 			body.set("code_verifier", codeVerifier);
 		}
 		this.setClientCredentialsInBody(body);
-		let request = createOAuth2Request(tokenEndpoint, body);
+		let request = createOAuth2Request(tokenEndpoint, body, this.fetchOptions);
 		this.setClientCredentialsInHeader(request);
-		return await sendTokenRequest(request);
+		return await sendTokenRequest(request, this.fetch);
 	}
 
 	async refreshAccessToken(
@@ -128,9 +136,9 @@ export class OAuth2Client {
 		if (scopes.length > 0) {
 			body.set("scope", scopes.join(" "));
 		}
-		let request = createOAuth2Request(tokenEndpoint, body);
+		let request = createOAuth2Request(tokenEndpoint, body, this.fetchOptions);
 		this.setClientCredentialsInHeader(request);
-		return await sendTokenRequest(request);
+		return await sendTokenRequest(request, this.fetch);
 	}
 
 	async revokeToken(
@@ -140,9 +148,13 @@ export class OAuth2Client {
 		let body = new URLSearchParams();
 		body.set("token", token);
 		this.setClientCredentialsInBody(body);
-		let request = createOAuth2Request(tokenRevocationEndpoint, body);
+		let request = createOAuth2Request(
+			tokenRevocationEndpoint,
+			body,
+			this.fetchOptions,
+		);
 		this.setClientCredentialsInHeader(request);
-		await sendTokenRevocationRequest(request);
+		await sendTokenRevocationRequest(request, this.fetch);
 	}
 
 	private setClientCredentialsInBody(body: URLSearchParams): void {

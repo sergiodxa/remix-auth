@@ -12,10 +12,12 @@ export {
 	type TokenEndpointAuthMethod,
 } from "./client.js";
 export {
+	type FetchOptions,
 	OAuth2FetchError,
 	OAuth2RequestError,
 	UnexpectedErrorResponseBodyError,
 	UnexpectedResponseError,
+	createTimeoutSignal,
 } from "./request.js";
 export {
 	createS256CodeChallenge,

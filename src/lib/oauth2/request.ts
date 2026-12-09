@@ -8,14 +8,33 @@ import { iife } from "@sdxc/iife";
 import { encodeBase64 } from "./encoding.js";
 import { OAuth2Tokens } from "./tokens.js";
 
+/**
+ * Options for the HTTP requests the client sends to the provider.
+ */
+export interface FetchOptions {
+	/**
+	 * The `fetch` implementation to use. Useful to add a proxy, client
+	 * certificates (mTLS), logging, or to mock the provider in tests.
+	 * @default globalThis.fetch
+	 */
+	fetch?: typeof fetch;
+	/**
+	 * Abort a request to the provider after this many milliseconds.
+	 * @default undefined (no timeout)
+	 */
+	timeout?: number;
+}
+
 export function createOAuth2Request(
 	endpoint: string,
 	body: URLSearchParams,
+	options: FetchOptions = {},
 ): Request {
 	let bodyBytes = new TextEncoder().encode(body.toString());
 	let request = new Request(endpoint, {
 		method: "POST",
 		body: bodyBytes,
+		signal: createTimeoutSignal(options.timeout),
 	});
 	request.headers.set("Content-Type", "application/x-www-form-urlencoded");
 	request.headers.set("Accept", "application/json");
@@ -47,8 +66,18 @@ function formUrlEncode(value: string): string {
 	return encodeURIComponent(value).replaceAll("%20", "+");
 }
 
+/**
+ * Create an AbortSignal that aborts after `timeout` milliseconds, or
+ * undefined when no timeout is set.
+ */
+export function createTimeoutSignal(timeout?: number) {
+	if (timeout === undefined) return undefined;
+	return AbortSignal.timeout(timeout);
+}
+
 export async function sendTokenRequest(
 	request: Request,
+	fetch: typeof globalThis.fetch = globalThis.fetch,
 ): Promise<OAuth2Tokens> {
 	let response = await iife(async () => {
 		try {
@@ -111,6 +140,7 @@ export async function sendTokenRequest(
 
 export async function sendTokenRevocationRequest(
 	request: Request,
+	fetch: typeof globalThis.fetch = globalThis.fetch,
 ): Promise<void> {
 	let response = await iife(async () => {
 		try {
