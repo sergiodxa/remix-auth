@@ -5,6 +5,8 @@
  */
 
 import { encodeBase64urlNoPadding } from "./encoding.js";
+import { type IDTokenClaims, parseIDTokenClaims } from "./id-token.js";
+import { decodeJWT } from "./jwt.js";
 
 export class OAuth2Tokens {
 	constructor(public data: object) {}
@@ -70,6 +72,19 @@ export class OAuth2Tokens {
 			return this.data.id_token;
 		}
 		throw new Error("Missing or invalid field 'id_token'");
+	}
+
+	hasIdToken(): boolean {
+		return "id_token" in this.data && typeof this.data.id_token === "string";
+	}
+
+	/**
+	 * The decoded claims of the ID token. OAuth2Strategy validates them
+	 * before calling your callback. Throws `IDTokenValidationError` when a
+	 * required claim is missing or a claim has the wrong type.
+	 */
+	idTokenClaims(): IDTokenClaims {
+		return parseIDTokenClaims(decodeJWT(this.idToken()).payload);
 	}
 }
 

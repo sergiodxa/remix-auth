@@ -31,3 +31,9 @@ export {
 	OAuth2DiscoveryError,
 	fetchMetadata,
 } from "./discovery.js";
+export {
+	type IDTokenClaims,
+	IDTokenValidationError,
+	validateIDTokenClaims,
+} from "./id-token.js";
+export { JWTDecodeError, decodeJWT } from "./jwt.js";

@@ -51,6 +51,7 @@ export function isCodeVerifier(value: string): value is CodeVerifier {
 export class StateStore {
 	states = new Set<State>();
 	codeVerifiers = new Map<State, CodeVerifier>();
+	nonces = new Map<State, string>();
 
 	/**
 	 * The current state value to be serialized in the next toString() call.
@@ -78,9 +79,15 @@ export class StateStore {
 
 	constructor(params = new URLSearchParams()) {
 		for (let [key, value] of params) {
+			if (key === "state") continue;
+			if (key.startsWith(NONCE_PREFIX)) {
+				let state = key.slice(NONCE_PREFIX.length);
+				if (isState(state)) this.nonces.set(state, value);
+				continue;
+			}
 			// Skip anything that isn't a state and code verifier pair, such as a
 			// tampered cookie.
-			if (key === "state" || !isState(key) || !isCodeVerifier(value)) continue;
+			if (!isState(key) || !isCodeVerifier(value)) continue;
 			this.states.add(key);
 			this.codeVerifiers.set(key, value);
 		}
@@ -99,12 +106,20 @@ export class StateStore {
 	 * calls set() followed immediately by toString() in the same request, there
 	 * is no risk of race conditions between concurrent authentication flows.
 	 */
-	set(state: State, verifier?: CodeVerifier) {
+	set(state: State, verifier?: CodeVerifier, nonce?: string) {
 		this.state = state;
 		this.codeVerifier = verifier;
 
 		this.states.add(state);
 		if (verifier) this.codeVerifiers.set(state, verifier);
+		if (nonce) this.nonces.set(state, nonce);
+	}
+
+	/**
+	 * Get the OIDC nonce sent with the given state, if any
+	 */
+	getNonce(state: State) {
+		return this.nonces.get(state);
 	}
 
 	/**
@@ -151,6 +166,8 @@ export class StateStore {
 
 		params.set("state", this.state);
 		params.set(this.state, this.codeVerifier);
+		let nonce = this.nonces.get(this.state);
+		if (nonce) params.set(`${NONCE_PREFIX}${this.state}`, nonce);
 
 		return params.toString();
 	}
@@ -220,7 +237,8 @@ export class StateStore {
 			if (!value) continue;
 			for (let [key, item] of new URLSearchParams(value)) {
 				params.append(key, item);
-				if (key !== "state" && isState(key)) cookieNames.set(key, name);
+				if (key === "state" || key.startsWith(NONCE_PREFIX)) continue;
+				if (isState(key)) cookieNames.set(key, name);
 			}
 		}
 
@@ -261,6 +279,9 @@ export class StateStore {
 		return header;
 	}
 }
+
+/** Cookie keys holding a nonce are `nonce.<state>`, states never have a dot. */
+const NONCE_PREFIX = "nonce.";
 
 /**
  * `__Host-` cookies must be Secure, Path=/, and host-only (no Domain).
