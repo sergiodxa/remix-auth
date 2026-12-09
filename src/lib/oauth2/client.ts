@@ -117,6 +117,14 @@ export interface ActiveTokenIntrospection {
 	[field: string]: unknown;
 }
 
+/**
+ * The response of a pushed authorization request (RFC 9126 section 2.2).
+ */
+export interface PushedAuthorizationResponse {
+	request_uri: string;
+	expires_in: number;
+}
+
 export class OAuth2Client {
 	clientId: string;
 	private clientPassword: string | null;
@@ -236,6 +244,26 @@ export class OAuth2Client {
 			body,
 		);
 		await sendTokenRevocationRequest(request, this.fetch);
+	}
+
+	/**
+	 * Send the authorization request parameters to the server and get a
+	 * `request_uri` to use instead (RFC 9126 Pushed Authorization Requests).
+	 */
+	async pushAuthorizationRequest(
+		parEndpoint: string,
+		params: URLSearchParams,
+	): Promise<PushedAuthorizationResponse> {
+		let body = new URLSearchParams(params);
+		let request = await this.createAuthenticatedRequest(parEndpoint, body);
+		let data = await sendJSONRequest(request, this.fetch, "request_uri");
+		if (!("request_uri" in data) || typeof data.request_uri !== "string") {
+			throw new Error("Missing or invalid 'request_uri' field");
+		}
+		if (!("expires_in" in data) || typeof data.expires_in !== "number") {
+			throw new Error("Missing or invalid 'expires_in' field");
+		}
+		return { request_uri: data.request_uri, expires_in: data.expires_in };
 	}
 
 	/**
