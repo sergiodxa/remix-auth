@@ -16,7 +16,8 @@ import {
 	OAuth2FetchError,
 	OAuth2Strategy,
 } from "./oauth2.js";
-import { fakeJWT } from "../test/jwt.js";
+import { fakeJWT, generateSigningKey } from "../test/jwt.js";
+import { signJWT } from "../lib/oauth2/jwt.js";
 import { CodeVerifier, State, StateStore } from "../lib/state-store.js";
 
 const server = defineNetwork({
@@ -486,6 +487,103 @@ describe(OAuth2Strategy.name, () => {
 				nonce,
 			};
 		}
+
+		describe("signature", () => {
+			async function callback(
+				strategy: OAuth2Strategy<unknown>,
+				sign: (claims: Record<string, unknown>) => Promise<string>,
+			) {
+				let { nonce, state, cookie } = await login(strategy);
+				let idToken = await sign(idTokenClaims(nonce));
+				server.use(
+					http.post(options.tokenEndpoint, () =>
+						HttpResponse.json({
+							access_token: "a",
+							token_type: "Bearer",
+							id_token: idToken,
+						}),
+					),
+				);
+				return strategy.authenticate(
+					new Request(`https://example.com/callback?state=${state}&code=c`, {
+						headers: { cookie },
+					}),
+				);
+			}
+
+			test("verifies the ID token with the JWK Set", async () => {
+				let key = await generateSigningKey("RS256", "k1");
+				let other = await generateSigningKey("RS256", "k1");
+				server.use(
+					http.get("https://example.app/jwks", () =>
+						HttpResponse.json({ keys: [key.jwk] }),
+					),
+				);
+
+				let strategy = new OAuth2Strategy(
+					{ ...oidcOptions, jwksURI: "https://example.app/jwks" },
+					async () => "ok",
+				);
+
+				await expect(
+					callback(strategy, (claims) =>
+						signJWT(claims, key.privateKey, "RS256", { kid: "k1" }),
+					),
+				).resolves.toBe("ok");
+
+				await expect(
+					callback(strategy, (claims) =>
+						signJWT(claims, other.privateKey, "RS256", { kid: "k1" }),
+					),
+				).rejects.toThrow("The ID token signature is invalid.");
+			});
+
+			test("verifies HS256 ID tokens with the client secret", async () => {
+				let strategy = new OAuth2Strategy(oidcOptions, async () => "ok");
+				let secret = await crypto.subtle.importKey(
+					"raw",
+					new TextEncoder().encode(options.clientSecret),
+					{ name: "HMAC", hash: "SHA-256" },
+					false,
+					["sign"],
+				);
+				let wrong = await crypto.subtle.importKey(
+					"raw",
+					new TextEncoder().encode("wrong"),
+					{ name: "HMAC", hash: "SHA-256" },
+					false,
+					["sign"],
+				);
+
+				await expect(
+					callback(strategy, (claims) => signJWT(claims, secret, "HS256")),
+				).resolves.toBe("ok");
+				await expect(
+					callback(strategy, (claims) => signJWT(claims, wrong, "HS256")),
+				).rejects.toThrow("The ID token signature is invalid.");
+			});
+
+			test("rejects unsigned ID tokens", async () => {
+				let strategy = new OAuth2Strategy(oidcOptions, async () => "ok");
+				await expect(
+					callback(strategy, async (claims) =>
+						fakeJWT(claims, { alg: "none" }),
+					),
+				).rejects.toThrow("The ID token is not signed.");
+			});
+
+			test("rejects algorithms outside idTokenSigningAlgorithms", async () => {
+				let strategy = new OAuth2Strategy(
+					{ ...oidcOptions, idTokenSigningAlgorithms: ["ES256"] },
+					async () => "ok",
+				);
+				await expect(
+					callback(strategy, async (claims) => fakeJWT(claims)),
+				).rejects.toThrow(
+					"The ID token is signed with RS256, which is not allowed.",
+				);
+			});
+		});
 
 		test("sends a nonce only with the openid scope", async () => {
 			let oidc = await login(new OAuth2Strategy(oidcOptions, verify));

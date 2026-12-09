@@ -36,4 +36,11 @@ export {
 	IDTokenValidationError,
 	validateIDTokenClaims,
 } from "./id-token.js";
-export { JWTDecodeError, decodeJWT } from "./jwt.js";
+export {
+	JWTDecodeError,
+	decodeJWT,
+	importHMACSecret,
+	signJWT,
+	verifyJWTSignature,
+} from "./jwt.js";
+export { JWKSError, RemoteJWKSet } from "./jwks.js";

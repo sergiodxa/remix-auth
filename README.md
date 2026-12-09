@@ -427,6 +427,21 @@ let strategy = await OAuth2Strategy.discover(
 );
 ```
 
+#### Verify ID token signatures
+
+Set `jwksURI` (`discover` sets it from `jwks_uri`) to verify the signature of the ID token with the provider's public keys. The key set is cached and fetched again, at most once a minute, when a token uses a key ID it doesn't know. ID tokens signed with `HS256`, `HS384` or `HS512` are verified with the client secret. Unsigned (`alg: none`) ID tokens are always rejected. Limit the accepted algorithms with `idTokenSigningAlgorithms`.
+
+```ts
+new OAuth2Strategy(
+	{
+		...options,
+		jwksURI: "https://idp.example.com/.well-known/jwks.json",
+		idTokenSigningAlgorithms: ["RS256"],
+	},
+	verify,
+);
+```
+
 ### Create a strategy
 
 All strategies extend the `Strategy` abstract class exported by Remix Auth. You can create your own strategies by extending this class and implementing the `authenticate` method.
