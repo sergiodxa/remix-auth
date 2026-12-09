@@ -5,7 +5,9 @@ import { defineNetwork, InterceptorSource } from "msw/experimental";
 import {
 	CodeChallengeMethod,
 	OAuth2Client,
+	OAuth2RequestError,
 	OAuth2Tokens,
+	UnexpectedErrorResponseBodyError,
 	type TokenEndpointAuthMethod,
 	createS256CodeChallenge,
 	generateCodeVerifier,
@@ -226,4 +228,64 @@ describe("OAuth2Client token endpoint authentication", () => {
 			}
 		});
 	}
+});
+
+describe("OAuth2Client token responses", () => {
+	const TOKEN_ENDPOINT = "https://idp.example/token";
+
+	let body: unknown = {};
+
+	const server = defineNetwork({
+		sources: [
+			new InterceptorSource({ interceptors: [new FetchInterceptor()] }),
+		],
+		handlers: [http.post(TOKEN_ENDPOINT, () => HttpResponse.json(body))],
+	});
+
+	beforeAll(async () => {
+		await server.enable();
+	});
+
+	afterAll(async () => {
+		await server.disable();
+	});
+
+	let client = new OAuth2Client("client-id", "secret", null);
+
+	test("throws OAuth2RequestError for an error body sent with 200", async () => {
+		body = {
+			error: "bad_verification_code",
+			error_description: "The code passed is incorrect or expired.",
+		};
+
+		let error = await client
+			.validateAuthorizationCode(TOKEN_ENDPOINT, "code", null)
+			.catch((error: unknown) => error);
+
+		expect(error).toBeInstanceOf(OAuth2RequestError);
+		expect((error as OAuth2RequestError).code).toBe("bad_verification_code");
+		expect((error as OAuth2RequestError).description).toBe(
+			"The code passed is incorrect or expired.",
+		);
+	});
+
+	test("throws UnexpectedErrorResponseBodyError for a malformed error body", async () => {
+		body = { error: 42 };
+
+		await expect(
+			client.validateAuthorizationCode(TOKEN_ENDPOINT, "code", null),
+		).rejects.toBeInstanceOf(UnexpectedErrorResponseBodyError);
+	});
+
+	test("returns tokens when access_token is present", async () => {
+		body = { access_token: "access", token_type: "Bearer" };
+
+		let tokens = await client.validateAuthorizationCode(
+			TOKEN_ENDPOINT,
+			"code",
+			null,
+		);
+
+		expect(tokens.accessToken()).toBe("access");
+	});
 });
