@@ -609,6 +609,49 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 	}
 
 	/**
+	 * Exchange a token for another one with the token exchange grant (RFC
+	 * 8693), e.g. to get a token for a downstream API on behalf of the user,
+	 * or to impersonate or delegate.
+	 *
+	 * The new token is in `tokens.accessToken()`, whatever its type; read
+	 * `tokens.data.issued_token_type` for the type.
+	 *
+	 * @example
+	 * ```ts
+	 * let tokens = await strategy.exchangeToken({
+	 *   subjectToken: userAccessToken,
+	 *   subjectTokenType: OAuth2Strategy.TokenType.AccessToken,
+	 *   audience: "https://downstream.example.com",
+	 * });
+	 * ```
+	 */
+	public exchangeToken(options: OAuth2Strategy.TokenExchangeOptions) {
+		let params = resourceParams(options.resource);
+		params.set("subject_token", options.subjectToken);
+		params.set("subject_token_type", options.subjectTokenType);
+		if (options.actorToken) {
+			params.set("actor_token", options.actorToken);
+			params.set(
+				"actor_token_type",
+				options.actorTokenType ?? OAuth2Strategy.TokenType.AccessToken,
+			);
+		}
+		if (options.requestedTokenType) {
+			params.set("requested_token_type", options.requestedTokenType);
+		}
+		for (let audience of arrayify(options.audience ?? [])) {
+			if (audience.length > 0) params.append("audience", audience);
+		}
+		let scopes = arrayify(options.scopes ?? []);
+		if (scopes.length > 0) params.set("scope", scopes.join(" "));
+		return this.client.grant(
+			this.options.tokenEndpoint.toString(),
+			"urn:ietf:params:oauth:grant-type:token-exchange",
+			params,
+		);
+	}
+
+	/**
 	 * Uses the token revocation endpoint of the identity provider to revoke the
 	 * access token and make it invalid.
 	 *
@@ -1194,6 +1237,40 @@ export namespace OAuth2Strategy {
 		 * }
 		 */
 		dpop?: DPoPOptions;
+	}
+
+	/**
+	 * Token type identifiers for token exchange (RFC 8693 section 3).
+	 */
+	export const TokenType = {
+		AccessToken: "urn:ietf:params:oauth:token-type:access_token",
+		RefreshToken: "urn:ietf:params:oauth:token-type:refresh_token",
+		IdToken: "urn:ietf:params:oauth:token-type:id_token",
+		JWT: "urn:ietf:params:oauth:token-type:jwt",
+		SAML1: "urn:ietf:params:oauth:token-type:saml1",
+		SAML2: "urn:ietf:params:oauth:token-type:saml2",
+	} as const;
+
+	/**
+	 * Options for `exchangeToken()` (RFC 8693 section 2.1).
+	 */
+	export interface TokenExchangeOptions {
+		/** The token that represents the party the new token is for. */
+		subjectToken: string;
+		/** The type of `subjectToken`, e.g. `TokenType.AccessToken`. */
+		subjectTokenType: string;
+		/** The token of the party acting on behalf of the subject. */
+		actorToken?: string;
+		/** The type of `actorToken`, defaults to `TokenType.AccessToken`. */
+		actorTokenType?: string;
+		/** The type of token you want back. */
+		requestedTokenType?: string;
+		/** The service(s) the new token is for, by logical name or URL. */
+		audience?: string | string[];
+		/** The resource(s) the new token is for (RFC 8707). */
+		resource?: string | string[];
+		/** The scopes to request. */
+		scopes?: string | string[];
 	}
 
 	/**

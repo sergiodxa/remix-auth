@@ -594,6 +594,19 @@ let tokens = await strategy.clientCredentials({
 });
 ```
 
+### Exchange a token for another one (RFC 8693)
+
+Use `strategy.exchangeToken()` to trade a token for another one, for example to call a downstream API on behalf of the user. The `OAuth2Strategy.TokenType` constants hold the standard token type identifiers.
+
+```ts
+let tokens = await strategy.exchangeToken({
+	subjectToken: userAccessToken,
+	subjectTokenType: OAuth2Strategy.TokenType.AccessToken,
+	audience: "https://downstream.example.com",
+	scopes: ["read"],
+});
+```
+
 ### Create a strategy
 
 All strategies extend the `Strategy` abstract class exported by Remix Auth. You can create your own strategies by extending this class and implementing the `authenticate` method.

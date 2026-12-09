@@ -262,6 +262,22 @@ export class OAuth2Client {
 		);
 	}
 
+	/**
+	 * Send a token request with any grant type and parameters, authenticated
+	 * as the client. Used by the token exchange and device grants.
+	 */
+	async grant(
+		tokenEndpoint: string,
+		grantType: string,
+		params: URLSearchParams,
+	): Promise<OAuth2Tokens> {
+		let body = new URLSearchParams(params);
+		body.set("grant_type", grantType);
+		return new OAuth2Tokens(
+			await this.sendTokenEndpointRequest(tokenEndpoint, body, "access_token"),
+		);
+	}
+
 	async revokeToken(
 		tokenRevocationEndpoint: string,
 		token: string,
