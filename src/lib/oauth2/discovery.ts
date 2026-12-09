@@ -1,12 +1,14 @@
 /**
- * Authorization server metadata discovery (OpenID Connect Discovery 1.0).
+ * Authorization server metadata discovery (OpenID Connect Discovery 1.0 and
+ * RFC 8414 OAuth 2.0 Authorization Server Metadata).
  */
 
 import { iife } from "@sdxc/iife";
 import { isRecord, isStringArray } from "../guards.js";
 import { type FetchOptions, createTimeoutSignal } from "./request.js";
 
-const OPENID_CONFIGURATION = ".well-known/openid-configuration";
+const OPENID_CONFIGURATION = "openid-configuration";
+const OAUTH_AUTHORIZATION_SERVER = "oauth-authorization-server";
 
 /**
  * The subset of the provider metadata that remix-auth uses. Every other
@@ -34,25 +36,34 @@ export class OAuth2DiscoveryError extends Error {
  * Fetch and validate the metadata of the provider at `uri`.
  *
  * `uri` is the issuer identifier (e.g. `https://accounts.google.com`) or the
- * full URL of the metadata document.
+ * full URL of the metadata document. For an issuer identifier, these URLs are
+ * tried in order until one answers with a 2xx status:
+ *
+ * 1. `<issuer>/.well-known/openid-configuration` (OIDC Discovery)
+ * 2. `<origin>/.well-known/oauth-authorization-server<path>` (RFC 8414)
+ * 3. `<origin>/.well-known/openid-configuration<path>` (RFC 8414 section 5,
+ *    only when the issuer has a path)
  */
 export async function fetchMetadata(
 	uri: string | URL,
 	options: FetchOptions = {},
 ): Promise<AuthorizationServerMetadata> {
-	let { url, issuer } = metadataURL(uri);
-
-	assertSecure(url, "metadata URL");
+	let { urls, issuer } = metadataURLs(uri);
 
 	let fetch = options.fetch ?? globalThis.fetch;
-	let response = await fetch(url, {
-		headers: { Accept: "application/json" },
-		signal: createTimeoutSignal(options.timeout),
-	});
+	let response = await iife(async () => {
+		for (let url of urls) {
+			assertSecure(url, "metadata URL");
+			let response = await fetch(url, {
+				headers: { Accept: "application/json" },
+				signal: createTimeoutSignal(options.timeout),
+			});
+			if (response.ok) return response;
+			await response.body?.cancel();
+		}
 
-	if (!response.ok) {
-		throw new OAuth2DiscoveryError(`Failed to discover issuer at ${url}`);
-	}
+		throw new OAuth2DiscoveryError(`Failed to discover issuer at ${issuer}`);
+	});
 
 	let raw: unknown = await response.json();
 	if (!isRecord(raw)) {
@@ -93,26 +104,47 @@ function validateMetadata(
 }
 
 /**
- * Work out the metadata URL and the issuer it belongs to.
+ * Work out the metadata URLs to try and the issuer they belong to.
  */
-function metadataURL(uri: string | URL) {
+function metadataURLs(uri: string | URL): { urls: URL[]; issuer: string } {
 	let url = new URL(uri);
+	let index = url.pathname.indexOf("/.well-known/");
 
-	if (url.pathname.includes("/.well-known/")) {
-		let issuer = new URL(url);
-		issuer.pathname = url.pathname.slice(
-			0,
-			url.pathname.indexOf("/.well-known/"),
-		);
-		issuer.search = "";
-		return { url, issuer: issuer.toString() };
+	if (index !== -1) {
+		let issuer = new URL(url.origin);
+		let rest = url.pathname.slice(index + "/.well-known/".length);
+		let slash = rest.indexOf("/");
+		if (index === 0 && slash !== -1) {
+			// RFC 8414 form, the issuer path comes after the well-known name:
+			// https://idp.example/.well-known/oauth-authorization-server/tenant
+			issuer.pathname = rest.slice(slash);
+		} else {
+			// OIDC form, the well-known path is appended to the issuer:
+			// https://idp.example/tenant/.well-known/openid-configuration
+			issuer.pathname = url.pathname.slice(0, index);
+		}
+		return { urls: [url], issuer: stripRootSlash(issuer) };
 	}
 
-	let issuer = url.toString();
-	url.pathname = url.pathname.endsWith("/")
-		? `${url.pathname}${OPENID_CONFIGURATION}`
-		: `${url.pathname}/${OPENID_CONFIGURATION}`;
-	return { url, issuer };
+	let issuer = stripRootSlash(url);
+	let path = url.pathname === "/" ? "" : trimSlash(url.pathname);
+
+	let urls = [
+		new URL(`${url.origin}${path}/.well-known/${OPENID_CONFIGURATION}`),
+		new URL(`${url.origin}/.well-known/${OAUTH_AUTHORIZATION_SERVER}${path}`),
+	];
+	if (path) {
+		urls.push(
+			new URL(`${url.origin}/.well-known/${OPENID_CONFIGURATION}${path}`),
+		);
+	}
+
+	return { urls, issuer };
+}
+
+/** `new URL("https://idp.example").toString()` adds a `/` the issuer lacks. */
+function stripRootSlash(url: URL) {
+	return url.pathname === "/" ? url.origin : `${url.origin}${url.pathname}`;
 }
 
 /**
