@@ -13,7 +13,7 @@ import {
 	sendTokenRequest,
 	sendTokenRevocationRequest,
 } from "./request.js";
-import { importHMACSecret, signJWT } from "./jwt.js";
+import { importHMACSecret, importSigningKey, signJWT } from "./jwt.js";
 import { createS256CodeChallenge, type OAuth2Tokens } from "./tokens.js";
 
 export enum CodeChallengeMethod {
@@ -31,11 +31,29 @@ export enum CodeChallengeMethod {
  *   request body.
  * - `client_secret_jwt`: send a JWT signed with the client secret (HS256)
  *   as `client_assertion` (RFC 7523).
+ * - `private_key_jwt`: send a JWT signed with the client's private key as
+ *   `client_assertion` (RFC 7523). No client secret is needed.
  *
  * @see https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1
  */
 export type TokenEndpointAuthMethod =
-	"client_secret_basic" | "client_secret_post" | "client_secret_jwt";
+	| "client_secret_basic"
+	| "client_secret_post"
+	| "client_secret_jwt"
+	| "private_key_jwt";
+
+/**
+ * A private key used to sign JWTs, with the JWS algorithm to use and the key
+ * ID the provider knows it by.
+ */
+export interface SigningKey {
+	/** A private CryptoKey, or a private JWK to import. */
+	key: CryptoKey | JsonWebKey;
+	/** The JWS algorithm, e.g. `RS256`, `PS256`, `ES256` or `EdDSA`. */
+	alg: string;
+	/** The `kid` of the public key registered with the provider. */
+	kid?: string;
+}
 
 const CLIENT_ASSERTION_TYPE =
 	"urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
@@ -49,6 +67,8 @@ export interface OAuth2ClientOptions extends FetchOptions {
 	 * of the endpoint the request is sent to.
 	 */
 	clientAssertionAudience?: string;
+	/** The private key used by `private_key_jwt`. */
+	clientAssertionKey?: SigningKey;
 }
 
 /**
@@ -242,7 +262,21 @@ export class OAuth2Client {
 	): Promise<Request> {
 		let method = this.tokenEndpointAuthMethod;
 
-		if (this.clientPassword === null) {
+		if (method === "private_key_jwt") {
+			let signingKey = this.options.clientAssertionKey;
+			if (!signingKey) {
+				throw new Error("private_key_jwt requires a clientAssertionKey.");
+			}
+			let key = await importSigningKey(signingKey);
+			body.set("client_id", this.clientId);
+			body.set("client_assertion_type", CLIENT_ASSERTION_TYPE);
+			body.set(
+				"client_assertion",
+				await this.createClientAssertion(endpoint, key, signingKey.alg, {
+					kid: signingKey.kid,
+				}),
+			);
+		} else if (this.clientPassword === null) {
 			// Public client: identify, don't authenticate.
 			body.set("client_id", this.clientId);
 		} else if (method === "client_secret_post") {
@@ -280,6 +314,10 @@ export class OAuth2Client {
 		alg: string,
 		header: Record<string, unknown> = {},
 	) {
+		// Drop undefined header values, such as a missing kid.
+		header = Object.fromEntries(
+			Object.entries(header).filter(([, value]) => value !== undefined),
+		);
 		let now = Math.floor(Date.now() / 1000);
 		return signJWT(
 			{

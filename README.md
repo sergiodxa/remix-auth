@@ -472,6 +472,28 @@ let result = await strategy.introspectToken(accessToken, "access_token");
 if (!result.active) throw redirect("/login");
 ```
 
+### Authenticate with a private key (`private_key_jwt`)
+
+With `private_key_jwt` the client proves who it is with a short-lived JWT signed by its private key, and the provider checks it with the public key you registered. There's no shared secret to leak. Set `clientSecret` to `null` and pass the private key, as a `CryptoKey` or a private JWK, in `clientAssertionKey`.
+
+```ts
+new OAuth2Strategy(
+	{
+		...options,
+		clientSecret: null,
+		tokenEndpointAuthMethod: "private_key_jwt",
+		clientAssertionKey: {
+			key: JSON.parse(process.env.OAUTH_PRIVATE_JWK!),
+			alg: "ES256",
+			kid: "2024-01",
+		},
+	},
+	verify,
+);
+```
+
+With `discover`, passing `clientAssertionKey` is enough: `private_key_jwt` is picked when the provider supports it.
+
 ### Create a strategy
 
 All strategies extend the `Strategy` abstract class exported by Remix Auth. You can create your own strategies by extending this class and implementing the `authenticate` method.
