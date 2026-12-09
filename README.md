@@ -365,11 +365,15 @@ new OAuth2Strategy(
 
 ### Start and finish the OAuth2 flow on different routes
 
-`OAuth2Strategy` uses the path of `redirectURI` to tell the two steps apart. A request to that path finishes the flow, and a request to any other path starts it, even when its URL has a `state` parameter.
+By default, `OAuth2Strategy` finishes the flow when the request has a `state` parameter and starts it otherwise. That means a request to your callback route without a `state`, such as a reload after the state cookie expired, sends the user to the provider again, and a login page whose URL happens to have a `state` parameter fails as a callback.
 
-A request to the callback path without a `state`, such as a reload after the state cookie expired, throws a `ReferenceError` instead of starting a new flow. Catch it in the callback route and send the user back to your login page.
+Set `matchRedirectURIPath: true` to use the path of `redirectURI` instead. A request to that path finishes the flow, and a request to any other path starts it, even when its URL has a `state` parameter.
 
-Without a `redirectURI`, a request with a `state` parameter finishes the flow and any other request starts it.
+```ts
+new OAuth2Strategy({ ...options, matchRedirectURIPath: true }, verify);
+```
+
+A request to the callback path without a `state` then throws a `ReferenceError` instead of starting a new flow. Catch it in the callback route and send the user back to your login page.
 
 ### Delete the OAuth2 state cookie after the callback
 
