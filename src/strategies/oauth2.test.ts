@@ -278,6 +278,49 @@ describe(OAuth2Strategy.name, () => {
 		expect(setCookie.path).toBe("/");
 	});
 
+	test("sends the resource on the code exchange and refresh", async () => {
+		let bodies: URLSearchParams[] = [];
+		server.use(
+			http.post(options.tokenEndpoint, async ({ request }) => {
+				bodies.push(new URLSearchParams(await request.text()));
+				return HttpResponse.json({ access_token: "a", token_type: "Bearer" });
+			}),
+		);
+
+		let strategy = new OAuth2Strategy(
+			{ ...options, resource: "https://api.example.com" },
+			async () => null,
+		);
+
+		await strategy.authenticate(callbackRequest());
+		await strategy.refreshToken("refresh");
+		await strategy.refreshToken("refresh", undefined, {
+			resource: ["https://a.example", "https://b.example"],
+		});
+
+		expect(bodies.map((body) => body.getAll("resource"))).toEqual([
+			["https://api.example.com"],
+			["https://api.example.com"],
+			["https://a.example", "https://b.example"],
+		]);
+	});
+
+	test("uses the constructor resource in the authorization url", async () => {
+		let strategy = new OAuth2Strategy(
+			{ ...options, resource: "https://api.example.com" },
+			async () => null,
+		);
+
+		let response = await catchResponse(
+			strategy.authenticate(new Request("https://remix.auth/login")),
+		);
+		let redirect = new URL(response.headers.get("location")!);
+
+		expect(redirect.searchParams.getAll("resource")).toEqual([
+			"https://api.example.com",
+		]);
+	});
+
 	test("calls verify with the tokens and request", async () => {
 		let strategy = new OAuth2Strategy<User>(options, verify);
 

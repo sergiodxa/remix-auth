@@ -149,8 +149,10 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 				url.searchParams.set("id_token_hint", options.idTokenHint);
 			}
 
-			for (let res of arrayify(options.resource ?? [])) {
-				if (res.length > 0) url.searchParams.append("resource", res);
+			for (let [key, value] of resourceParams(
+				options.resource ?? this.options.resource,
+			)) {
+				url.searchParams.append(key, value);
 			}
 
 			url.search = this.authorizationParams(
@@ -207,7 +209,11 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			throw new ReferenceError("Missing code verifier on cookie.");
 		}
 
-		let tokens = await this.validateAuthorizationCode(code, codeVerifier);
+		let tokens = await this.validateAuthorizationCode(
+			code,
+			codeVerifier,
+			resourceParams(options.resource ?? this.options.resource),
+		);
 
 		// The state cookie is single-use, give the app a header to delete it.
 		let headers = new Headers();
@@ -235,11 +241,16 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		return { state, codeVerifier, url };
 	}
 
-	protected validateAuthorizationCode(code: string, codeVerifier: string) {
+	protected validateAuthorizationCode(
+		code: string,
+		codeVerifier: string,
+		extraParams?: URLSearchParams,
+	) {
 		return this.client.validateAuthorizationCode(
 			this.options.tokenEndpoint.toString(),
 			code,
 			codeVerifier,
+			extraParams,
 		);
 	}
 
@@ -271,6 +282,9 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 	 * Get a new OAuth2 Tokens object using the refresh token once the previous
 	 * access token has expired.
 	 * @param refreshToken The refresh token to use to get a new access token
+	 * @param scopes The scopes to request, defaults to the configured scopes
+	 * @param options.resource The resource indicators (RFC 8707) to request the
+	 * token for, defaults to the configured `resource`
 	 * @returns The new OAuth2 tokens object
 	 * @example
 	 * ```ts
@@ -278,11 +292,16 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 	 * console.log(tokens.accessToken());
 	 * ```
 	 */
-	public refreshToken(refreshToken: string, scopes?: string[]) {
+	public refreshToken(
+		refreshToken: string,
+		scopes?: string[],
+		options: { resource?: string | string[] } = {},
+	) {
 		return this.client.refreshAccessToken(
 			this.options.tokenEndpoint.toString(),
 			refreshToken,
 			arrayify(scopes ?? this.options.scopes ?? []),
+			resourceParams(options.resource ?? this.options.resource),
 		);
 	}
 
@@ -389,6 +408,18 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			callback,
 		);
 	}
+}
+
+/**
+ * Build the `resource` parameters (RFC 8707) for a request, skipping empty
+ * values.
+ */
+function resourceParams(resource: string | string[] | undefined) {
+	let params = new URLSearchParams();
+	for (let value of arrayify(resource ?? [])) {
+		if (value.length > 0) params.append("resource", value);
+	}
+	return params;
 }
 
 export namespace OAuth2Strategy {
