@@ -85,15 +85,38 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		return this.options.cookie?.name || "oauth2";
 	}
 
-	private get cookieOptions() {
+	private get cookieOptions(): Omit<SetCookieInit, "value"> {
 		// `typeof null === "object"` in JS, so exclude null explicitly.
-		if (
-			this.options.cookie == null ||
-			typeof this.options.cookie !== "object"
-		) {
-			return {};
+		let cookie: Omit<SetCookieInit, "value"> =
+			this.options.cookie == null || typeof this.options.cookie !== "object"
+				? {}
+				: this.options.cookie;
+
+		// With form_post the provider sends the user back with a cross-site
+		// POST, and browsers only attach SameSite=None cookies to it.
+		if (this.options.responseMode === "form_post" && !cookie.sameSite) {
+			return { ...cookie, sameSite: "None" };
 		}
-		return this.options.cookie;
+
+		return cookie;
+	}
+
+	/**
+	 * Read the authorization response parameters. With `form_post` they come
+	 * in the body of a POST request, otherwise in the URL query string.
+	 */
+	private async callbackParams(request: Request): Promise<URLSearchParams> {
+		let url = new URL(request.url);
+		if (request.method !== "POST") return url.searchParams;
+
+		let contentType = request.headers.get("Content-Type") ?? "";
+		if (!contentType.startsWith("application/x-www-form-urlencoded")) {
+			return url.searchParams;
+		}
+
+		if (request.bodyUsed) return url.searchParams;
+		let body = new URLSearchParams(await request.clone().text());
+		return body.has("state") ? body : url.searchParams;
 	}
 
 	/**
@@ -110,9 +133,9 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		request: Request,
 		options: OAuth2Strategy.AuthenticateOptions = {},
 	): Promise<SessionData> {
-		let url = new URL(request.url);
+		let params = await this.callbackParams(request);
 
-		let stateFromURL = url.searchParams.get("state");
+		let stateFromURL = params.get("state");
 
 		if (stateFromURL === null) {
 			let { state, codeVerifier, url } = await this.createAuthorizationURL(
@@ -122,6 +145,10 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			let audience = arrayify(options.audience ?? this.options.audience ?? []);
 			for (let aud of audience) {
 				if (aud.length > 0) url.searchParams.append("audience", aud);
+			}
+
+			if (this.options.responseMode && this.options.responseMode !== "query") {
+				url.searchParams.set("response_mode", this.options.responseMode);
 			}
 
 			if (options.prompt) {
@@ -197,15 +224,15 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			throw new RangeError("State in URL doesn't match state in cookie.");
 		}
 
-		let error = url.searchParams.get("error");
+		let error = params.get("error");
 
 		if (error) {
-			let description = url.searchParams.get("error_description");
-			let uri = url.searchParams.get("error_uri");
+			let description = params.get("error_description");
+			let uri = params.get("error_uri");
 			throw new OAuth2RequestError(error, description, uri, stateFromURL);
 		}
 
-		let code = url.searchParams.get("code");
+		let code = params.get("code");
 
 		if (!code) throw new ReferenceError("Missing code in the URL");
 
@@ -544,6 +571,20 @@ export namespace OAuth2Strategy {
 		 * @default "client_secret_basic"
 		 */
 		tokenEndpointAuthMethod?: TokenEndpointAuthMethod;
+
+		/**
+		 * How the provider returns the authorization response.
+		 *
+		 * - `query`: in the query string of a GET request to `redirectURI`.
+		 * - `form_post`: in the body of a POST request to `redirectURI` (OAuth
+		 *   2.0 Form Post Response Mode). The code never shows up in URLs, logs
+		 *   or the Referer header. Handle the callback in a route `action`.
+		 *
+		 * With `form_post` the state cookie defaults to `SameSite=None`, because
+		 * browsers don't send `Lax` cookies with a cross-site POST.
+		 * @default "query"
+		 */
+		responseMode?: "query" | "form_post";
 	}
 
 	/**

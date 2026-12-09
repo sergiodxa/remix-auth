@@ -321,6 +321,79 @@ describe(OAuth2Strategy.name, () => {
 		]);
 	});
 
+	describe("form_post response mode", () => {
+		let formPostOptions = {
+			...options,
+			responseMode: "form_post",
+		} satisfies OAuth2Strategy.ConstructorOptions;
+
+		test("requests form_post and uses a SameSite=None state cookie", async () => {
+			let strategy = new OAuth2Strategy(formPostOptions, async () => null);
+
+			let response = await catchResponse(
+				strategy.authenticate(new Request("https://remix.auth/login")),
+			);
+
+			let redirect = new URL(response.headers.get("location")!);
+			let setCookie = new SetCookie(response.headers.get("set-cookie")!);
+
+			expect(redirect.searchParams.get("response_mode")).toBe("form_post");
+			expect(setCookie.sameSite).toBe("None");
+			expect(setCookie.secure).toBe(true);
+		});
+
+		test("reads the authorization response from a POST body", async () => {
+			let strategy = new OAuth2Strategy(formPostOptions, async ({ tokens }) =>
+				tokens.accessToken(),
+			);
+
+			let cookie = callbackRequest().headers.get("cookie")!;
+			let request = new Request("https://example.com/callback", {
+				method: "POST",
+				headers: {
+					cookie,
+					"Content-Type": "application/x-www-form-urlencoded",
+				},
+				body: new URLSearchParams({ state: "random-state", code: "code" }),
+			});
+
+			await expect(strategy.authenticate(request)).resolves.toBe("mocked");
+			// The body is still readable by the app.
+			expect(request.bodyUsed).toBe(false);
+		});
+
+		test("checks the state from the POST body", async () => {
+			let strategy = new OAuth2Strategy(formPostOptions, async () => null);
+
+			let cookie = callbackRequest().headers.get("cookie")!;
+			let request = new Request("https://example.com/callback", {
+				method: "POST",
+				headers: {
+					cookie,
+					"Content-Type": "application/x-www-form-urlencoded",
+				},
+				body: new URLSearchParams({ state: "other", code: "code" }),
+			});
+
+			await expect(strategy.authenticate(request)).rejects.toThrowError(
+				new RangeError("State in URL doesn't match state in cookie."),
+			);
+		});
+
+		test("a POST without state starts the flow", async () => {
+			let strategy = new OAuth2Strategy(formPostOptions, async () => null);
+
+			let request = new Request("https://remix.auth/login", {
+				method: "POST",
+				headers: { "Content-Type": "application/x-www-form-urlencoded" },
+				body: new URLSearchParams({ provider: "idp" }),
+			});
+
+			let response = await catchResponse(strategy.authenticate(request));
+			expect(response.status).toBe(302);
+		});
+	});
+
 	test("calls verify with the tokens and request", async () => {
 		let strategy = new OAuth2Strategy<User>(options, verify);
 
