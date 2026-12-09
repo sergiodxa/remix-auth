@@ -657,6 +657,66 @@ new FormStrategy({ csrf: false }, verify);
 
 Answer a `CSRFError` with a 403.
 
+### Validate the form with a schema
+
+Pass any [Standard Schema](https://standardschema.dev) (`remix/data-schema`, Zod, Valibot, ArkType...) as `schema`, and the callback receives the validated, typed output as `data`. A form that doesn't match throws a `FormValidationError` before your callback runs, with the `issues` and a `fieldErrors()` helper. The form is turned into an object first: a field that appears once is a string (or a `File`), one that appears more than once is an array.
+
+```ts
+import { object, string } from "remix/data-schema";
+import { email, minLength } from "remix/data-schema/checks";
+import { FormStrategy, FormValidationError } from "remix-auth/form";
+
+let strategy = new FormStrategy(
+	{
+		schema: object({
+			email: string().pipe(email()),
+			password: string().pipe(minLength(8)),
+		}),
+	},
+	async ({ data }) => await login(data.email, data.password),
+);
+
+export async function action({ request }: Route.ActionArgs) {
+	try {
+		return await authenticator.authenticate("user-pass", request);
+	} catch (error) {
+		if (error instanceof FormValidationError) {
+			return data({ errors: error.fieldErrors() }, { status: 400 });
+		}
+		throw error;
+	}
+}
+```
+
+`fieldErrors()` groups the messages by field name, so you can render each one next to its input. Issues that aren't about a single field are under the `""` key.
+
+```ts
+// error.fieldErrors()
+{
+	email: ["Expected valid email"],
+	password: ["Expected at least 8 characters"],
+}
+```
+
+```tsx
+export default function Login({ actionData }: Route.ComponentProps) {
+	let errors = actionData?.errors;
+	return (
+		<Form method="post">
+			<input type="email" name="email" />
+			{errors?.email?.map((message) => (
+				<p key={message}>{message}</p>
+			))}
+			<input type="password" name="password" />
+			{errors?.password?.map((message) => (
+				<p key={message}>{message}</p>
+			))}
+			<button>Sign in</button>
+		</Form>
+	);
+}
+```
+
 ### Create a strategy
 
 All strategies extend the `Strategy` abstract class exported by Remix Auth. You can create your own strategies by extending this class and implementing the `authenticate` method.
