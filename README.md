@@ -536,6 +536,24 @@ new OAuth2Strategy(
 
 `discover` sets the endpoint from `pushed_authorization_request_endpoint`, and turns PAR on when the provider sets `require_pushed_authorization_requests`.
 
+### Sign the authorization request (JAR)
+
+Set `requestObjectSigningKey` to send the authorization parameters as a signed `request` object (RFC 9101), so the provider can check they came from you, unchanged. The object's `aud` is `issuer`, or the origin of `authorizationEndpoint` if `issuer` isn't set. It combines with PAR: the signed object is what gets pushed.
+
+```ts
+new OAuth2Strategy(
+	{
+		...options,
+		requestObjectSigningKey: {
+			key: JSON.parse(process.env.OAUTH_PRIVATE_JWK!),
+			alg: "PS256",
+			kid: "2024-01",
+		},
+	},
+	verify,
+);
+```
+
 ### Create a strategy
 
 All strategies extend the `Strategy` abstract class exported by Remix Auth. You can create your own strategies by extending this class and implementing the `authenticate` method.

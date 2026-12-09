@@ -46,6 +46,7 @@ export {
 	JWTDecodeError,
 	decodeJWT,
 	importHMACSecret,
+	importSigningKey,
 	signJWT,
 	verifyJWTSignature,
 } from "./jwt.js";
