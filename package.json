@@ -63,7 +63,7 @@
 		"@remix-run/response": "^1.0.2",
 		"@sdxc/crypto": "^2026.12.8",
 		"@sdxc/iife": "^2026.10.23",
-		"@sdxc/jwt": "^2026.12.8",
+		"@sdxc/jwt": "^2026.12.9",
 		"jose": "^6.2.13",
 		"type-fest": "^5.2.0"
 	}
