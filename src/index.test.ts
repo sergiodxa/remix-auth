@@ -1,5 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import { Authenticator } from "./index.js";
+import { Authenticator, UnknownStrategyError } from "./index.js";
 import { Strategy } from "./strategy.js";
 import { FormStrategy } from "./strategies/form.js";
 import { OAuth2Strategy } from "./strategies/oauth2.js";
@@ -97,5 +97,24 @@ describe(Authenticator, () => {
 		expect(auth.strategies.form).toBeInstanceOf(FormStrategy);
 		expect(auth.strategies.login).toBeInstanceOf(LoginStrategy);
 		expect(auth.strategies.oauth2).toBeInstanceOf(OAuth2Strategy);
+	});
+
+	test.each(["missing", "__proto__", "toString", "constructor"])(
+		"throws UnknownStrategyError for %p",
+		async (name) => {
+			let request = new Request("https://example.com/auth");
+			let error = await auth
+				// @ts-expect-error - testing a name that isn't registered
+				.authenticate(name, request)
+				.catch((error: unknown) => error);
+			expect(error).toBeInstanceOf(UnknownStrategyError);
+			expect((error as UnknownStrategyError).strategy).toBe(name);
+		},
+	);
+
+	test("does not freeze the caller's strategies object", () => {
+		let strategies = { form: new FormStrategy(async () => ({ id: "1" })) };
+		new Authenticator({ strategies });
+		expect(Object.isFrozen(strategies)).toBe(false);
 	});
 });
