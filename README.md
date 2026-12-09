@@ -449,7 +449,7 @@ new OAuth2Strategy(
 
 ### Use OpenID Connect ID tokens
 
-When the scopes include `openid`, `OAuth2Strategy` sends a `nonce` with the authorization request and keeps it in the state cookie. If the token response has an `id_token`, the strategy checks its claims before calling your callback, and throws an `IDTokenValidationError` if any check fails:
+Set `validateIDToken: true` to check the ID token before your callback runs. When the scopes include `openid`, `OAuth2Strategy` then sends a `nonce` with the authorization request and keeps it in the state cookie. If the token response has an `id_token`, the strategy checks its claims before calling your callback, and throws an `IDTokenValidationError` if any check fails:
 
 - `iss` matches the `issuer` option, when set (`discover` sets it)
 - `aud` includes your client ID, and `azp` matches it when present
@@ -461,7 +461,7 @@ Read the claims in your callback with `tokens.idTokenClaims()`.
 ```ts
 let strategy = await OAuth2Strategy.discover(
 	"https://accounts.google.com",
-	{ ...options, scopes: ["openid", "email", "profile"] },
+	{ ...options, scopes: ["openid", "email", "profile"], validateIDToken: true },
 	async ({ tokens }) => {
 		let claims = tokens.idTokenClaims();
 		return await findOrCreateUser({ id: claims.sub, email: claims.email });
@@ -471,12 +471,13 @@ let strategy = await OAuth2Strategy.discover(
 
 #### Verify ID token signatures
 
-Set `jwksURI` (`discover` sets it from `jwks_uri`) to verify the signature of the ID token with the provider's public keys. The key set is cached for up to ten minutes, and fetched again (at most once every 30 seconds) when a token uses a key ID it doesn't know. When no key in the set fits the token, or the set can't be fetched in time, `authenticate` throws a `JWKSError`. ID tokens signed with `HS256`, `HS384` or `HS512` are verified with the client secret. Unsigned (`alg: none`) ID tokens are always rejected. Limit the accepted algorithms with `idTokenSigningAlgorithms`.
+With `validateIDToken`, set `jwksURI` (`discover` sets it from `jwks_uri`) to verify the signature of the ID token with the provider's public keys. The key set is cached for up to ten minutes, and fetched again (at most once every 30 seconds) when a token uses a key ID it doesn't know. When no key in the set fits the token, or the set can't be fetched in time, `authenticate` throws a `JWKSError`. ID tokens signed with `HS256`, `HS384` or `HS512` are verified with the client secret. Unsigned (`alg: none`) ID tokens are always rejected. Limit the accepted algorithms with `idTokenSigningAlgorithms`.
 
 ```ts
 new OAuth2Strategy(
 	{
 		...options,
+		validateIDToken: true,
 		jwksURI: "https://idp.example.com/.well-known/jwks.json",
 		idTokenSigningAlgorithms: ["RS256"],
 	},

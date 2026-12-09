@@ -642,6 +642,7 @@ describe(OAuth2Strategy.name, () => {
 			...options,
 			issuer: "https://example.app",
 			scopes: ["openid", "email"],
+			validateIDToken: true,
 		};
 
 		async function login(strategy: OAuth2Strategy<unknown>) {
@@ -682,6 +683,27 @@ describe(OAuth2Strategy.name, () => {
 				nonce,
 			};
 		}
+
+		test("skips the ID token checks by default", async () => {
+			let strategy = new OAuth2Strategy(
+				{ ...oidcOptions, validateIDToken: undefined },
+				async ({ tokens }) => tokens.idTokenClaims(),
+			);
+			let { nonce, state, cookie } = await login(strategy);
+			expect(nonce).toBeNull();
+
+			respondWithIdToken({
+				...idTokenClaims("other"),
+				iss: "https://evil.example",
+			});
+
+			let claims = await strategy.authenticate(
+				new Request(`https://example.com/callback?state=${state}&code=c`, {
+					headers: { cookie },
+				}),
+			);
+			expect(claims).toMatchObject({ iss: "https://evil.example" });
+		});
 
 		describe("signature", () => {
 			async function callback(
