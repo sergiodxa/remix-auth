@@ -363,6 +363,14 @@ new OAuth2Strategy(
 );
 ```
 
+### Start and finish the OAuth2 flow on different routes
+
+`OAuth2Strategy` uses the path of `redirectURI` to tell the two steps apart. A request to that path finishes the flow, and a request to any other path starts it, even when its URL has a `state` parameter.
+
+A request to the callback path without a `state`, such as a reload after the state cookie expired, throws a `ReferenceError` instead of starting a new flow. Catch it in the callback route and send the user back to your login page.
+
+Without a `redirectURI`, a request with a `state` parameter finishes the flow and any other request starts it.
+
 ### Delete the OAuth2 state cookie after the callback
 
 `OAuth2Strategy` keeps the state and PKCE code verifier of each flow in a short-lived cookie. Once the callback succeeds, the callback receives `headers` with a `Set-Cookie` that deletes it. Return them from your callback and add them to your response.
