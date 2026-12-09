@@ -81,10 +81,12 @@ export class FormStrategy<
 	 * that is not allowed.
 	 */
 	protected checkSecFetchSite(request: Request) {
-		if (this.options.csrf === false) return;
+		let { csrf = false } = this.options;
+		if (csrf === false) return;
 		let site = request.headers.get("Sec-Fetch-Site");
 		if (site === null) return;
-		let allowed = this.options.csrf?.allow ?? DEFAULT_ALLOWED_SITES;
+		let allowed =
+			(csrf === true ? undefined : csrf.allow) ?? DEFAULT_ALLOWED_SITES;
 		if (!isSecFetchSite(site) || !allowed.includes(site)) {
 			throw new CSRFError(site);
 		}
@@ -123,7 +125,8 @@ export class FormStrategy<
 }
 
 /**
- * The `Sec-Fetch-Site` values accepted by default: requests from your own
+ * The `Sec-Fetch-Site` values accepted when the check is on and `allow` is not
+ * set: requests from your own
  * origin, and requests the user started directly (`none`, e.g. a bookmark).
  */
 const DEFAULT_ALLOWED_SITES: FormStrategy.SecFetchSite[] = [
@@ -339,13 +342,14 @@ export namespace FormStrategy {
 		 * `SameSite` session cookies or a CSRF token in your app if you need
 		 * to cover them.
 		 *
-		 * Pass `false` to turn the check off, or `allow` to choose which
-		 * `Sec-Fetch-Site` values are accepted, e.g. add `same-site` if your
-		 * login form lives on another subdomain.
+		 * Pass `true` to accept only `same-origin` and `none` (a request the
+		 * user started directly), or `allow` to choose which `Sec-Fetch-Site`
+		 * values are accepted, e.g. add `same-site` if your login form lives
+		 * on another subdomain.
 		 *
-		 * @default { allow: ["same-origin", "none"] }
+		 * @default false
 		 */
-		csrf?: false | { allow?: SecFetchSite[] };
+		csrf?: boolean | { allow?: SecFetchSite[] };
 	}
 
 	/**

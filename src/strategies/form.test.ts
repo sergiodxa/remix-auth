@@ -155,7 +155,7 @@ describe(FormStrategy.name, () => {
 			});
 		}
 
-		test.each(["same-origin", "none", undefined])(
+		test.each(["cross-site", "same-site", "same-origin", undefined])(
 			"accepts %p by default",
 			async (site) => {
 				let strategy = new FormStrategy(async ({ form }) => form.get("user"));
@@ -163,11 +163,21 @@ describe(FormStrategy.name, () => {
 			},
 		);
 
+		test.each(["same-origin", "none", undefined])(
+			"accepts %p with csrf: true",
+			async (site) => {
+				let strategy = new FormStrategy({ csrf: true }, async ({ form }) =>
+					form.get("user"),
+				);
+				await expect(strategy.authenticate(submit(site))).resolves.toBe("a");
+			},
+		);
+
 		test.each(["cross-site", "same-site"])(
-			"rejects %p by default",
+			"rejects %p with csrf: true",
 			async (site) => {
 				let callback = mock(async () => "a");
-				let strategy = new FormStrategy(callback);
+				let strategy = new FormStrategy({ csrf: true }, callback);
 				let error = await strategy
 					.authenticate(submit(site))
 					.catch((error: unknown) => error);
@@ -190,7 +200,7 @@ describe(FormStrategy.name, () => {
 			);
 		});
 
-		test("csrf: false turns the check off", async () => {
+		test("csrf: false keeps the check off", async () => {
 			let strategy = new FormStrategy({ csrf: false }, async ({ form }) =>
 				form.get("user"),
 			);

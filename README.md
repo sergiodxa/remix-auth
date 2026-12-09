@@ -677,16 +677,16 @@ export async function action({ request }: Route.ActionArgs) {
 
 ### Protect form logins against CSRF
 
-Browsers send a `Sec-Fetch-Site` header saying where a request came from. `FormStrategy` uses it to reject forms submitted from other sites (cross-site request forgery, including login CSRF) with a `CSRFError`, before reading the body. By default it accepts `same-origin` and `none` (a request the user started directly). Requests without the header, from older browsers or non-browser clients, are let through: cover them with `SameSite` cookies or a CSRF token in your app if you need to.
+Browsers send a `Sec-Fetch-Site` header saying where a request came from. Set `csrf: true` and `FormStrategy` uses it to reject forms submitted from other sites (cross-site request forgery, including login CSRF) with a `CSRFError`, before reading the body. It then accepts `same-origin` and `none` (a request the user started directly). Requests without the header, from older browsers or non-browser clients, are let through: cover them with `SameSite` cookies or a CSRF token in your app if you need to.
 
 ```ts
 import { CSRFError, FormStrategy } from "remix-auth/form";
 
+// Accept forms from your own origin and requests the user started directly
+new FormStrategy({ csrf: true }, verify);
+
 // Also accept forms from other subdomains of your site
 new FormStrategy({ csrf: { allow: ["same-origin", "same-site"] } }, verify);
-
-// Turn the check off
-new FormStrategy({ csrf: false }, verify);
 ```
 
 Answer a `CSRFError` with a 403.
