@@ -583,6 +583,17 @@ await fetch(url, {
 });
 ```
 
+### Get a token for your application (client credentials)
+
+To call an API as your application rather than as a user, use `strategy.clientCredentials()`. It uses the client credentials grant with the same client authentication, DPoP and endpoint as the strategy.
+
+```ts
+let tokens = await strategy.clientCredentials({
+	scopes: ["read:reports"],
+	audience: "https://api.example.com", // for providers like Auth0
+});
+```
+
 ### Create a strategy
 
 All strategies extend the `Strategy` abstract class exported by Remix Auth. You can create your own strategies by extending this class and implementing the `authenticate` method.
