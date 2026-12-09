@@ -9,6 +9,7 @@ import {
 	type FetchOptions,
 	createOAuth2Request,
 	encodeBasicCredentials,
+	sendJSONRequest,
 	sendTokenRequest,
 	sendTokenRevocationRequest,
 } from "./request.js";
@@ -38,6 +39,41 @@ export type TokenEndpointAuthMethod =
  * it can look it up faster (RFC 7009 section 2.1).
  */
 export type TokenTypeHint = "access_token" | "refresh_token";
+
+/**
+ * The response of a token introspection request (RFC 7662 section 2.2).
+ * Check `active` first: only an active token carries the other fields.
+ */
+export type TokenIntrospection =
+	ActiveTokenIntrospection | InactiveTokenIntrospection;
+
+/**
+ * An inactive token: expired, revoked, never issued, or not one this client
+ * may introspect. The provider returns nothing else about it.
+ */
+export interface InactiveTokenIntrospection {
+	active: false;
+}
+
+/**
+ * An active token and what the provider says about it. Every field but
+ * `active` is optional, and providers may add their own.
+ */
+export interface ActiveTokenIntrospection {
+	active: true;
+	scope?: string;
+	client_id?: string;
+	username?: string;
+	token_type?: string;
+	exp?: number;
+	iat?: number;
+	nbf?: number;
+	sub?: string;
+	aud?: string | string[];
+	iss?: string;
+	jti?: string;
+	[field: string]: unknown;
+}
 
 export class OAuth2Client {
 	clientId: string;
@@ -167,6 +203,28 @@ export class OAuth2Client {
 		await sendTokenRevocationRequest(request, this.fetch);
 	}
 
+	/**
+	 * Ask the authorization server about a token (RFC 7662).
+	 */
+	async introspectToken(
+		introspectionEndpoint: string,
+		token: string,
+		tokenTypeHint?: TokenTypeHint,
+	): Promise<TokenIntrospection> {
+		let body = new URLSearchParams();
+		body.set("token", token);
+		if (tokenTypeHint) body.set("token_type_hint", tokenTypeHint);
+		this.setClientCredentialsInBody(body);
+		let request = createOAuth2Request(
+			introspectionEndpoint,
+			body,
+			this.fetchOptions,
+		);
+		this.setClientCredentialsInHeader(request);
+		let data = await sendJSONRequest(request, this.fetch, "active");
+		return parseTokenIntrospection(data);
+	}
+
 	private setClientCredentialsInBody(body: URLSearchParams): void {
 		if (this.clientPassword === null) {
 			body.set("client_id", this.clientId);
@@ -185,4 +243,62 @@ export class OAuth2Client {
 		);
 		request.headers.set("Authorization", `Basic ${encodedCredentials}`);
 	}
+}
+
+/**
+ * Check an introspection response (RFC 7662 section 2.2) field by field
+ * instead of trusting its shape: `active` must be a boolean, and each field
+ * the spec defines must have the type it defines. Other fields are kept as
+ * they come.
+ */
+function parseTokenIntrospection(data: object): TokenIntrospection {
+	if (!("active" in data) || typeof data.active !== "boolean") {
+		throw new Error("Missing or invalid 'active' field");
+	}
+
+	// An inactive token gets no other information.
+	if (!data.active) return { active: false };
+
+	let result: ActiveTokenIntrospection = { active: true };
+	for (let [key, value] of Object.entries(data)) {
+		switch (key) {
+			case "active":
+				break;
+			case "scope":
+			case "client_id":
+			case "username":
+			case "token_type":
+			case "sub":
+			case "iss":
+			case "jti":
+				if (typeof value !== "string") throw invalidField(key);
+				result[key] = value;
+				break;
+			case "exp":
+			case "iat":
+			case "nbf":
+				if (typeof value !== "number") throw invalidField(key);
+				result[key] = value;
+				break;
+			case "aud":
+				if (typeof value !== "string" && !isStringArray(value)) {
+					throw invalidField(key);
+				}
+				result.aud = value;
+				break;
+			default:
+				result[key] = value;
+		}
+	}
+	return result;
+}
+
+function isStringArray(value: unknown): value is string[] {
+	return (
+		Array.isArray(value) && value.every((item) => typeof item === "string")
+	);
+}
+
+function invalidField(key: string): Error {
+	return new Error(`Invalid '${key}' field in the introspection response`);
 }

@@ -10,6 +10,9 @@ export {
 	CodeChallengeMethod,
 	OAuth2Client,
 	type TokenEndpointAuthMethod,
+	type ActiveTokenIntrospection,
+	type InactiveTokenIntrospection,
+	type TokenIntrospection,
 	type TokenTypeHint,
 } from "./client.js";
 export {

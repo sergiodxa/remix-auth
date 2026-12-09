@@ -744,6 +744,93 @@ describe(OAuth2Strategy.name, () => {
 		);
 	});
 
+	test("introspects a token with client authentication", async () => {
+		server.use(
+			http.post("https://example.app/introspect", async ({ request }) => {
+				let body = new URLSearchParams(await request.text());
+				expect(body.get("token")).toBe("token");
+				expect(body.get("token_type_hint")).toBe("access_token");
+				expect(request.headers.get("Authorization")).toStartWith("Basic ");
+				return HttpResponse.json({ active: true, scope: "read", sub: "user" });
+			}),
+		);
+
+		let strategy = new OAuth2Strategy(
+			{ ...options, introspectionEndpoint: "https://example.app/introspect" },
+			verify,
+		);
+
+		await expect(
+			strategy.introspectToken("token", "access_token"),
+		).resolves.toEqual({ active: true, scope: "read", sub: "user" });
+	});
+
+	test("introspection of an inactive token returns only active: false", async () => {
+		server.use(
+			http.post("https://example.app/introspect", () =>
+				HttpResponse.json({ active: false, scope: "read", sub: "user" }),
+			),
+		);
+
+		let strategy = new OAuth2Strategy(
+			{ ...options, introspectionEndpoint: "https://example.app/introspect" },
+			verify,
+		);
+
+		let result = await strategy.introspectToken("token");
+		expect(result).toEqual({ active: false });
+		if (result.active) expect.unreachable();
+	});
+
+	test("introspection keeps provider fields and accepts an audience list", async () => {
+		server.use(
+			http.post("https://example.app/introspect", () =>
+				HttpResponse.json({
+					active: true,
+					aud: ["api", "web"],
+					exp: 1700000000,
+					tenant: "acme",
+				}),
+			),
+		);
+
+		let strategy = new OAuth2Strategy(
+			{ ...options, introspectionEndpoint: "https://example.app/introspect" },
+			verify,
+		);
+
+		await expect(strategy.introspectToken("token")).resolves.toEqual({
+			active: true,
+			aud: ["api", "web"],
+			exp: 1700000000,
+			tenant: "acme",
+		});
+	});
+
+	test("introspection rejects a field with the wrong type", async () => {
+		server.use(
+			http.post("https://example.app/introspect", () =>
+				HttpResponse.json({ active: true, exp: "tomorrow" }),
+			),
+		);
+
+		let strategy = new OAuth2Strategy(
+			{ ...options, introspectionEndpoint: "https://example.app/introspect" },
+			verify,
+		);
+
+		await expect(strategy.introspectToken("token")).rejects.toThrow(
+			"Invalid 'exp' field in the introspection response",
+		);
+	});
+
+	test("introspectToken throws without an introspection endpoint", () => {
+		let strategy = new OAuth2Strategy(options, verify);
+		expect(() => strategy.introspectToken("token")).toThrow(
+			"Introspection endpoint is not set.",
+		);
+	});
+
 	test("calls verify with the tokens and request", async () => {
 		let strategy = new OAuth2Strategy<User>(options, verify);
 

@@ -13,6 +13,9 @@ import {
 	OAuth2RequestError,
 	type OAuth2Tokens,
 	type TokenEndpointAuthMethod,
+	type ActiveTokenIntrospection,
+	type InactiveTokenIntrospection,
+	type TokenIntrospection,
 	type TokenTypeHint,
 	UnexpectedErrorResponseBodyError,
 	UnexpectedResponseError,
@@ -54,6 +57,9 @@ export type {
 	IDTokenClaims,
 	OAuth2Tokens,
 	TokenEndpointAuthMethod,
+	ActiveTokenIntrospection,
+	InactiveTokenIntrospection,
+	TokenIntrospection,
 	TokenTypeHint,
 };
 
@@ -559,6 +565,29 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 	}
 
 	/**
+	 * Ask the provider whether a token is active and what it grants (RFC 7662
+	 * Token Introspection). Requires `introspectionEndpoint`.
+	 *
+	 * @param token The access or refresh token to introspect
+	 * @param tokenTypeHint Whether `token` is an `access_token` or a
+	 * `refresh_token`
+	 * @example
+	 * ```ts
+	 * let result = await strategy.introspectToken(accessToken);
+	 * if (!result.active) throw redirect("/login");
+	 * ```
+	 */
+	public introspectToken(token: string, tokenTypeHint?: TokenTypeHint) {
+		let endpoint = this.options.introspectionEndpoint;
+		if (!endpoint) throw new Error("Introspection endpoint is not set.");
+		return this.client.introspectToken(
+			endpoint.toString(),
+			token,
+			tokenTypeHint,
+		);
+	}
+
+	/**
 	 * Discover the OAuth2 issuer and create a new OAuth2Strategy instance from
 	 * the OIDC configuration that is returned.
 	 *
@@ -616,6 +645,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 				jwksURI: metadata.jwks_uri,
 				userInfoEndpoint: metadata.userinfo_endpoint,
 				endSessionEndpoint: metadata.end_session_endpoint,
+				introspectionEndpoint: metadata.introspection_endpoint,
 				// Always default to S256, even when the provider only lists plain:
 				// downgrading silently would weaken PKCE. Pass codeChallengeMethod
 				// to opt into plain for such a provider.
@@ -839,6 +869,13 @@ export namespace OAuth2Strategy {
 		 * it from the provider's `end_session_endpoint`.
 		 */
 		endSessionEndpoint?: URLConstructor;
+
+		/**
+		 * The RFC 7662 token introspection endpoint, used by
+		 * `introspectToken()`. `discover` sets it from the provider's
+		 * `introspection_endpoint`.
+		 */
+		introspectionEndpoint?: URLConstructor;
 	}
 
 	/**

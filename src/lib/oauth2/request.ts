@@ -79,6 +79,24 @@ export async function sendTokenRequest(
 	request: Request,
 	fetch: typeof globalThis.fetch = globalThis.fetch,
 ): Promise<OAuth2Tokens> {
+	return new OAuth2Tokens(
+		await sendJSONRequest(request, fetch, "access_token"),
+	);
+}
+
+/**
+ * Send a request to an OAuth 2.0 endpoint that answers with a JSON object,
+ * and turn OAuth error responses into OAuth2RequestError.
+ *
+ * @param successField A field that is always in a successful response. A 200
+ * response with `error` and without this field is treated as an error, which
+ * some providers (GitHub, for example) send for failed requests.
+ */
+export async function sendJSONRequest(
+	request: Request,
+	fetch: typeof globalThis.fetch = globalThis.fetch,
+	successField?: string,
+): Promise<object> {
 	let response = await iife(async () => {
 		try {
 			return await fetch(request);
@@ -107,7 +125,7 @@ export async function sendTokenRequest(
 		});
 	}
 
-	if (response.status === 200) {
+	if (response.status === 200 || response.status === 201) {
 		let data: unknown = await iife(async () => {
 			try {
 				return await response.json();
@@ -118,9 +136,7 @@ export async function sendTokenRequest(
 		if (typeof data !== "object" || data === null) {
 			throw new UnexpectedErrorResponseBodyError(response.status, data);
 		}
-		// Some providers (GitHub, for example) answer a failed token request with
-		// 200 and an OAuth error body. Report it as the error it is.
-		if ("error" in data && !("access_token" in data)) {
+		if ("error" in data && !(successField && successField in data)) {
 			throw iife(() => {
 				try {
 					return createOAuth2RequestError(data);
@@ -129,7 +145,7 @@ export async function sendTokenRequest(
 				}
 			});
 		}
-		return new OAuth2Tokens(data);
+		return data;
 	}
 
 	if (response.body !== null) {
