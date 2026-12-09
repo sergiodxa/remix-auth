@@ -327,7 +327,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 			resourceParams(options.resource ?? this.options.resource),
 		);
 
-		if (tokens.hasIdToken()) {
+		if (this.options.validateIDToken && tokens.hasIdToken()) {
 			validateIDTokenClaims(tokens.idToken(), {
 				clientId: this.options.clientId,
 				issuer: this.options.issuer,
@@ -593,6 +593,7 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 
 		// OIDC: bind the ID token to this browser session with a nonce.
 		let nonce = iife(() => {
+			if (!this.options.validateIDToken) return undefined;
 			if (!scopeList.includes("openid")) return undefined;
 			let nonce = generateState();
 			url.searchParams.set("nonce", nonce);
@@ -1373,6 +1374,16 @@ export namespace OAuth2Strategy {
 		requireIssuerParameter?: boolean;
 
 		/**
+		 * Check the ID token in the token response before calling the
+		 * callback: its claims (`iss`, `aud`, `azp`, `exp`, `iat` and a
+		 * `nonce` sent with the authorization request when the scopes include
+		 * `openid`), and its signature with the client secret or the keys at
+		 * `jwksURI`. A failed check throws an `IDTokenValidationError`.
+		 * @default false
+		 */
+		validateIDToken?: boolean;
+
+		/**
 		 * Seconds of clock skew allowed between your server and the provider
 		 * when checking the `exp` and `iat` claims of the ID token.
 		 * @default 30
@@ -1380,9 +1391,9 @@ export namespace OAuth2Strategy {
 		clockTolerance?: number;
 
 		/**
-		 * The URL of the provider's JSON Web Key Set. When set, the signature of
-		 * the ID token is verified with those keys. `discover` sets it from the
-		 * provider's `jwks_uri`.
+		 * The URL of the provider's JSON Web Key Set. With `validateIDToken`,
+		 * the signature of the ID token is verified with those keys. `discover`
+		 * sets it from the provider's `jwks_uri`.
 		 */
 		jwksURI?: URLConstructor;
 
