@@ -350,8 +350,11 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 	 * already gets them as `headers`.
 	 *
 	 * Only the cookie of the request's own `state` is deleted, so sign-ins
-	 * running in other tabs keep working. The headers are empty when the
-	 * request has no `state` or no cookie for it.
+	 * running in other tabs keep working. Nothing is added when the request
+	 * has no `state` or no cookie for it.
+	 *
+	 * Pass a `Headers` you already have to append the `Set-Cookie` to it;
+	 * the same instance is returned.
 	 *
 	 * @example
 	 * export async function loader({ request }: Route.LoaderArgs) {
@@ -360,25 +363,32 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 	 *     // ...
 	 *   } catch (error) {
 	 *     if (error instanceof Response) throw error;
-	 *     let headers = await strategy.deleteStateCookie(request);
+	 *     let headers = new Headers({ "Cache-Control": "no-store" });
+	 *     await strategy.deleteStateCookie(request, headers);
 	 *     return redirect("/login", { headers });
 	 *   }
 	 * }
 	 */
-	async deleteStateCookie(request: Request): Promise<Headers> {
+	async deleteStateCookie(
+		request: Request,
+		headers: Headers = new Headers(),
+	): Promise<Headers> {
 		let state = (await this.callbackParams(request)).get("state");
-		if (state === null || !isState(state)) return new Headers();
+		if (state === null || !isState(state)) return headers;
 
 		let store = StateStore.fromRequest(
 			request,
 			this.cookieName,
 			this.cookieOptions,
 		);
-		return this.stateCookieDeletion(store, state);
+		return this.stateCookieDeletion(store, state, headers);
 	}
 
-	private stateCookieDeletion(store: StateStore, state: State): Headers {
-		let headers = new Headers();
+	private stateCookieDeletion(
+		store: StateStore,
+		state: State,
+		headers = new Headers(),
+	): Headers {
 		let deleteCookie = store.toDeleteCookie(state, this.cookieOptions);
 		if (deleteCookie) headers.append("Set-Cookie", deleteCookie.toString());
 		return headers;

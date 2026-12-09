@@ -408,6 +408,30 @@ describe(OAuth2Strategy.name, () => {
 			expect(headers.has("Set-Cookie")).toBe(false);
 		});
 
+		test("appends to the headers it's given", async () => {
+			let strategy = new OAuth2Strategy<User>(options, verify);
+
+			let headers = new Headers({ "Set-Cookie": "session=; Max-Age=0" });
+			let result = await strategy.deleteStateCookie(callbackRequest(), headers);
+
+			expect(result).toBe(headers);
+			expect(headers.getSetCookie()).toHaveLength(2);
+			expect(headers.getSetCookie()[0]).toBe("session=; Max-Age=0");
+		});
+
+		test("returns the given headers unchanged without a state", async () => {
+			let strategy = new OAuth2Strategy<User>(options, verify);
+
+			let headers = new Headers({ "Cache-Control": "no-store" });
+			let result = await strategy.deleteStateCookie(
+				callbackRequest("https://example.com/callback?code=c"),
+				headers,
+			);
+
+			expect(result).toBe(headers);
+			expect([...headers.keys()]).toEqual(["cache-control"]);
+		});
+
 		test("reads the state from a form_post body", async () => {
 			let strategy = new OAuth2Strategy<User>(
 				{ ...options, responseMode: "form_post" },

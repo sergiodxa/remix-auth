@@ -389,7 +389,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 ```
 
-When the callback fails, for example because the user denied access or the state doesn't match, `authenticate` throws and your callback doesn't run. Get the same headers from `strategy.deleteStateCookie(request)` and add them to the response you send instead.
+When the callback fails, for example because the user denied access or the state doesn't match, `authenticate` throws and your callback doesn't run. Get the same headers from `strategy.deleteStateCookie(request)` and add them to the response you send instead. Pass a `Headers` you already have as the second argument to append the `Set-Cookie` to it.
 
 ```ts
 export async function loader({ request }: Route.LoaderArgs) {
@@ -401,7 +401,8 @@ export async function loader({ request }: Route.LoaderArgs) {
 		// ...
 	} catch (error) {
 		if (error instanceof Response) throw error;
-		let headers = await strategy.deleteStateCookie(request);
+		let headers = new Headers({ "Cache-Control": "no-store" });
+		await strategy.deleteStateCookie(request, headers);
 		return redirect("/login", { headers });
 	}
 }
