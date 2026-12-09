@@ -398,14 +398,19 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 	 * Whether the request is the provider's redirect back to the app, which
 	 * finishes the flow, or a request that starts it.
 	 *
-	 * With a `redirectURI`, only a request to its path is a callback. A
-	 * request to that path without a `state` fails instead of starting a new
-	 * flow, and a `state` parameter on any other path is ignored. Without a
-	 * `redirectURI`, a request with a `state` parameter is a callback.
+	 * By default a request with a `state` parameter is a callback. With
+	 * `matchRedirectURIPath` and a `redirectURI`, only a request to its path
+	 * is a callback: a request to that path without a `state` fails instead
+	 * of starting a new flow, and a `state` parameter on any other path is
+	 * ignored.
 	 */
 	private isCallbackRequest(request: Request, state: string | null): boolean {
-		let { redirectURI } = this.options;
-		if (redirectURI === null || redirectURI === undefined) {
+		let { redirectURI, matchRedirectURIPath = false } = this.options;
+		if (
+			!matchRedirectURIPath ||
+			redirectURI === null ||
+			redirectURI === undefined
+		) {
 			return state !== null;
 		}
 		let callbackPath = new URL(redirectURI, request.url).pathname;
@@ -1336,6 +1341,19 @@ export namespace OAuth2Strategy {
 		 * @default "query"
 		 */
 		responseMode?: "query" | "form_post";
+
+		/**
+		 * Use the path of `redirectURI` to tell the callback apart from a
+		 * request that starts the flow, instead of the `state` parameter.
+		 *
+		 * A request to that path finishes the flow, and throws a
+		 * `ReferenceError` if it has no `state` instead of starting a new
+		 * flow. A request to any other path starts the flow, even when its URL
+		 * has a `state` parameter. Has no effect without a `redirectURI`.
+		 *
+		 * @default false
+		 */
+		matchRedirectURIPath?: boolean;
 
 		/**
 		 * The issuer identifier of the provider, e.g.
