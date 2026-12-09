@@ -389,7 +389,25 @@ export async function loader({ request }: Route.LoaderArgs) {
 }
 ```
 
-If you don't, the cookie expires on its own after five minutes.
+When the callback fails, for example because the user denied access or the state doesn't match, `authenticate` throws and your callback doesn't run. Get the same headers from `strategy.deleteStateCookie(request)` and add them to the response you send instead.
+
+```ts
+export async function loader({ request }: Route.LoaderArgs) {
+	try {
+		let { user, headers } = await authenticator.authenticate(
+			"provider",
+			request,
+		);
+		// ...
+	} catch (error) {
+		if (error instanceof Response) throw error;
+		let headers = await strategy.deleteStateCookie(request);
+		return redirect("/login", { headers });
+	}
+}
+```
+
+Only the cookie of that flow is deleted, so a sign-in running in another tab keeps working. Any cookie you don't delete expires on its own after five minutes, or the `maxAge` you set.
 
 ### Receive the OAuth2 callback with `form_post`
 

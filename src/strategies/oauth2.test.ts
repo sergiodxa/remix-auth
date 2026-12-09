@@ -364,6 +364,72 @@ describe(OAuth2Strategy.name, () => {
 		expect(setCookie.path).toBe("/");
 	});
 
+	describe("deleteStateCookie", () => {
+		test("deletes the state cookie after a failed callback", async () => {
+			let strategy = new OAuth2Strategy<User>(options, verify);
+
+			let request = callbackRequest(
+				"https://example.com/callback?state=random-state&error=access_denied",
+			);
+			let cookieName = new Cookie(request.headers.get("cookie")!).names[0]!;
+
+			await expect(strategy.authenticate(request)).rejects.toBeInstanceOf(
+				OAuth2RequestError,
+			);
+
+			let headers = await strategy.deleteStateCookie(request);
+			let setCookie = new SetCookie(headers.get("Set-Cookie")!);
+
+			expect(setCookie.name).toBe(cookieName);
+			expect(setCookie.value).toBe("");
+			expect(setCookie.maxAge).toBe(0);
+			expect(setCookie.path).toBe("/");
+		});
+
+		test("keeps the state cookies of other flows", async () => {
+			let strategy = new OAuth2Strategy<User>(options, verify);
+
+			let request = callbackRequest(
+				"https://example.com/callback?state=other-state&code=c",
+			);
+
+			let headers = await strategy.deleteStateCookie(request);
+
+			expect(headers.has("Set-Cookie")).toBe(false);
+		});
+
+		test("returns empty headers without a state", async () => {
+			let strategy = new OAuth2Strategy<User>(options, verify);
+
+			let headers = await strategy.deleteStateCookie(
+				callbackRequest("https://example.com/callback?code=c"),
+			);
+
+			expect(headers.has("Set-Cookie")).toBe(false);
+		});
+
+		test("reads the state from a form_post body", async () => {
+			let strategy = new OAuth2Strategy<User>(
+				{ ...options, responseMode: "form_post" },
+				verify,
+			);
+
+			let cookie = callbackRequest().headers.get("cookie")!;
+			let request = new Request("https://example.com/callback", {
+				method: "POST",
+				headers: {
+					cookie,
+					"Content-Type": "application/x-www-form-urlencoded",
+				},
+				body: new URLSearchParams({ state: "random-state", error: "x" }),
+			});
+
+			let headers = await strategy.deleteStateCookie(request);
+
+			expect(new SetCookie(headers.get("Set-Cookie")!).maxAge).toBe(0);
+		});
+	});
+
 	test("sends the resource on the code exchange and refresh", async () => {
 		let bodies: URLSearchParams[] = [];
 		server.use(

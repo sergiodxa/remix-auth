@@ -3,7 +3,12 @@ import { JWT } from "@sdxc/jwt";
 import type { Jsonify } from "type-fest";
 import { Strategy } from "../strategy.js";
 import { createRedirectResponse as redirect } from "@remix-run/response/redirect";
-import { StateStore, isCodeVerifier, isState } from "../lib/state-store.js";
+import {
+	type State,
+	StateStore,
+	isCodeVerifier,
+	isState,
+} from "../lib/state-store.js";
 import type { SetCookieInit } from "@remix-run/headers";
 import { arrayify } from "../lib/arrayify.js";
 import {
@@ -333,11 +338,50 @@ export class OAuth2Strategy<SessionData> extends Strategy<
 		}
 
 		// The state cookie is single-use, give the app a header to delete it.
-		let headers = new Headers();
-		let deleteCookie = store.toDeleteCookie(stateFromURL, this.cookieOptions);
-		if (deleteCookie) headers.append("Set-Cookie", deleteCookie.toString());
+		let headers = this.stateCookieDeletion(store, stateFromURL);
 
 		return await this.callback({ request, tokens, headers });
+	}
+
+	/**
+	 * Get the headers that delete the state cookie of the flow a callback
+	 * request belongs to. Use them when `authenticate` throws on the callback,
+	 * so the cookie doesn't stay until it expires. A successful callback
+	 * already gets them as `headers`.
+	 *
+	 * Only the cookie of the request's own `state` is deleted, so sign-ins
+	 * running in other tabs keep working. The headers are empty when the
+	 * request has no `state` or no cookie for it.
+	 *
+	 * @example
+	 * export async function loader({ request }: Route.LoaderArgs) {
+	 *   try {
+	 *     let { user, headers } = await authenticator.authenticate("provider", request);
+	 *     // ...
+	 *   } catch (error) {
+	 *     if (error instanceof Response) throw error;
+	 *     let headers = await strategy.deleteStateCookie(request);
+	 *     return redirect("/login", { headers });
+	 *   }
+	 * }
+	 */
+	async deleteStateCookie(request: Request): Promise<Headers> {
+		let state = (await this.callbackParams(request)).get("state");
+		if (state === null || !isState(state)) return new Headers();
+
+		let store = StateStore.fromRequest(
+			request,
+			this.cookieName,
+			this.cookieOptions,
+		);
+		return this.stateCookieDeletion(store, state);
+	}
+
+	private stateCookieDeletion(store: StateStore, state: State): Headers {
+		let headers = new Headers();
+		let deleteCookie = store.toDeleteCookie(state, this.cookieOptions);
+		if (deleteCookie) headers.append("Set-Cookie", deleteCookie.toString());
+		return headers;
 	}
 
 	/**
