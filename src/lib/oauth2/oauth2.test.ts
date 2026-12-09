@@ -14,7 +14,7 @@ import {
 	generateState,
 } from "./index.js";
 import { encodeBasicCredentials } from "./request.js";
-import { decodeJWT, importHMACSecret, verifyJWTSignature } from "./jwt.js";
+import { decodeJWT, verifyJWT } from "../../test/jwt.js";
 
 describe("oauth2 helpers", () => {
 	test("generateState and generateCodeVerifier return base64url without padding", () => {
@@ -228,10 +228,10 @@ describe("OAuth2Client token endpoint authentication", () => {
 					"urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
 				);
 
-				let jwt = decodeJWT(body.get("client_assertion")!);
-				let key = await importHMACSecret("client-secret", "HS256");
+				let assertion = body.get("client_assertion")!;
+				let jwt = decodeJWT(assertion);
 				expect(jwt.header.alg).toBe("HS256");
-				expect(await verifyJWTSignature(jwt, key)).toBe(true);
+				expect(await verifyJWT(assertion, "client-secret")).toBe(true);
 				expect(jwt.payload).toMatchObject({
 					iss: "client-id",
 					sub: "client-id",
@@ -270,9 +270,10 @@ describe("OAuth2Client token endpoint authentication", () => {
 					expect(body.get("client_assertion_type")).toBe(
 						"urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
 					);
-					let jwt = decodeJWT(body.get("client_assertion")!);
+					let assertion = body.get("client_assertion")!;
+					let jwt = decodeJWT(assertion);
 					expect(jwt.header).toMatchObject({ alg: "ES256", kid: "k1" });
-					expect(await verifyJWTSignature(jwt, publicKey)).toBe(true);
+					expect(await verifyJWT(assertion, publicKey)).toBe(true);
 					expect(jwt.payload).toMatchObject({
 						iss: "client-id",
 						sub: "client-id",

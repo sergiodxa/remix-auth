@@ -2,8 +2,8 @@
  * OAuth 2.0 Demonstrating Proof of Possession (DPoP, RFC 9449).
  */
 
-import { encodeBase64urlNoPadding } from "./encoding.js";
-import { jwsAlgorithm, signJWT } from "./jwt.js";
+import { DPoPProof, JWK } from "@sdxc/jwt";
+import { isHMACAlgorithm, isJWSAlgorithm } from "./jws.js";
 
 /**
  * The key pair the client proves possession of, and the JWS algorithm to
@@ -19,7 +19,7 @@ export class DPoP {
 	private nonces = new Map<string, string>();
 
 	constructor(private options: DPoPOptions) {
-		if (jwsAlgorithm(options.alg).kty === "oct") {
+		if (!isJWSAlgorithm(options.alg) || isHMACAlgorithm(options.alg)) {
 			throw new Error("DPoP requires an asymmetric algorithm.");
 		}
 	}
@@ -33,36 +33,17 @@ export class DPoP {
 	 */
 	async proof(htm: string, htu: string | URL, accessToken?: string) {
 		let url = new URL(htu);
-		url.search = "";
-		url.hash = "";
-
-		let payload: Record<string, unknown> = {
-			jti: crypto.randomUUID(),
-			htm: htm.toUpperCase(),
-			htu: url.toString(),
-			iat: Math.floor(Date.now() / 1000),
+		let key = {
+			alg: this.options.alg,
+			private: this.options.keyPair.privateKey,
+			jwk: await this.jwk(),
 		};
-
-		let nonce = this.nonces.get(url.origin);
-		if (nonce) payload.nonce = nonce;
-
-		if (accessToken) {
-			let digest = await crypto.subtle.digest(
-				"SHA-256",
-				new TextEncoder().encode(accessToken),
-			);
-			payload.ath = encodeBase64urlNoPadding(new Uint8Array(digest));
-		}
-
-		return await signJWT(
-			payload,
-			this.options.keyPair.privateKey,
-			this.options.alg,
-			{
-				typ: "dpop+jwt",
-				jwk: await this.jwk(),
-			},
-		);
+		return await DPoPProof.issue(key, {
+			method: htm,
+			url,
+			nonce: this.nonces.get(url.origin),
+			accessToken,
+		});
 	}
 
 	/**
@@ -85,38 +66,14 @@ export class DPoP {
 	 * to bind the authorization code to this key.
 	 */
 	async thumbprint(): Promise<string> {
-		// The public JWK holds only the required members, in lexicographic
-		// order, which is the RFC 7638 canonical form.
-		let canonical = JSON.stringify(await this.jwk());
-		let digest = await crypto.subtle.digest(
-			"SHA-256",
-			new TextEncoder().encode(canonical),
-		);
-		return encodeBase64urlNoPadding(new Uint8Array(digest));
+		return await JWK.thumbprintOrThrow(await this.jwk());
 	}
 
 	private jwk(): Promise<JsonWebKey> {
-		this.publicJWK ??= crypto.subtle
-			.exportKey("jwk", this.options.keyPair.publicKey)
-			.then(requiredMembers);
+		this.publicJWK ??= crypto.subtle.exportKey(
+			"jwk",
+			this.options.keyPair.publicKey,
+		);
 		return this.publicJWK;
-	}
-}
-
-/**
- * Keep only the members RFC 7638 section 3.2 requires for each key type, in
- * lexicographic order, so the key is safe to put in a proof header and its
- * JSON is the canonical form the thumbprint hashes.
- */
-function requiredMembers(jwk: JsonWebKey): JsonWebKey {
-	switch (jwk.kty) {
-		case "EC":
-			return { crv: jwk.crv, kty: jwk.kty, x: jwk.x, y: jwk.y };
-		case "RSA":
-			return { e: jwk.e, kty: jwk.kty, n: jwk.n };
-		case "OKP":
-			return { crv: jwk.crv, kty: jwk.kty, x: jwk.x };
-		default:
-			throw new Error(`DPoP doesn't support ${jwk.kty} keys.`);
 	}
 }

@@ -4,8 +4,8 @@
  * Adapted from Arctic by pilcrowOnPaper (MIT).
  */
 
+import { Base64 } from "@sdxc/crypto/encoding";
 import { iife } from "@sdxc/iife";
-import { encodeBase64 } from "./encoding.js";
 import { OAuth2Tokens } from "./tokens.js";
 
 /**
@@ -66,9 +66,7 @@ export function encodeBasicCredentials(
 	username: string,
 	password: string,
 ): string {
-	let encoded = `${formUrlEncode(username)}:${formUrlEncode(password)}`;
-	let bytes = new TextEncoder().encode(encoded);
-	return encodeBase64(bytes);
+	return Base64.encode(`${formUrlEncode(username)}:${formUrlEncode(password)}`);
 }
 
 function formUrlEncode(value: string): string {

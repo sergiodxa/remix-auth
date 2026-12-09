@@ -4,9 +4,9 @@
  * Adapted from Arctic by pilcrowOnPaper (MIT).
  */
 
-import { encodeBase64urlNoPadding } from "./encoding.js";
+import { Base64Url } from "@sdxc/crypto/encoding";
+import { JWT } from "@sdxc/jwt";
 import { type IDTokenClaims, parseIDTokenClaims } from "./id-token.js";
-import { decodeJWT } from "./jwt.js";
 
 export class OAuth2Tokens {
 	constructor(public data: object) {}
@@ -84,7 +84,7 @@ export class OAuth2Tokens {
 	 * required claim is missing or a claim has the wrong type.
 	 */
 	idTokenClaims(): IDTokenClaims {
-		return parseIDTokenClaims(decodeJWT(this.idToken()).payload);
+		return parseIDTokenClaims(JWT.decode(this.idToken()).payload);
 	}
 }
 
@@ -93,17 +93,17 @@ export async function createS256CodeChallenge(
 ): Promise<string> {
 	let data = new TextEncoder().encode(codeVerifier);
 	let digest = await crypto.subtle.digest("SHA-256", data);
-	return encodeBase64urlNoPadding(new Uint8Array(digest));
+	return Base64Url.encode(digest);
 }
 
 export function generateCodeVerifier(): string {
 	let randomValues = new Uint8Array(32);
 	crypto.getRandomValues(randomValues);
-	return encodeBase64urlNoPadding(randomValues);
+	return Base64Url.encode(randomValues);
 }
 
 export function generateState(): string {
 	let randomValues = new Uint8Array(32);
 	crypto.getRandomValues(randomValues);
-	return encodeBase64urlNoPadding(randomValues);
+	return Base64Url.encode(randomValues);
 }

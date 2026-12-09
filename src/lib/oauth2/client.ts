@@ -16,7 +16,8 @@ import {
 	sendTokenRevocationRequest,
 } from "./request.js";
 import type { DPoP } from "./dpop.js";
-import { importHMACSecret, importSigningKey, signJWT } from "./jwt.js";
+import { JWT } from "@sdxc/jwt";
+import { type JWSAlgorithm, isJWSAlgorithm } from "./jws.js";
 import { OAuth2Tokens, createS256CodeChallenge } from "./tokens.js";
 
 export enum CodeChallengeMethod {
@@ -419,14 +420,15 @@ export class OAuth2Client {
 			if (!signingKey) {
 				throw new Error("private_key_jwt requires a clientAssertionKey.");
 			}
-			let key = await importSigningKey(signingKey);
+			let { key, alg, kid } = signingKey;
+			if (!isJWSAlgorithm(alg)) {
+				throw new Error(`Unsupported JWS algorithm: ${alg}`);
+			}
 			body.set("client_id", this.clientId);
 			body.set("client_assertion_type", CLIENT_ASSERTION_TYPE);
 			body.set(
 				"client_assertion",
-				await this.createClientAssertion(endpoint, key, signingKey.alg, {
-					kid: signingKey.kid,
-				}),
+				await this.createClientAssertion(endpoint, key, alg, kid),
 			);
 		} else if (
 			method === "tls_client_auth" ||
@@ -441,12 +443,15 @@ export class OAuth2Client {
 			body.set("client_id", this.clientId);
 			body.set("client_secret", this.clientPassword);
 		} else if (method === "client_secret_jwt") {
-			let key = await importHMACSecret(this.clientPassword, "HS256", "sign");
 			body.set("client_id", this.clientId);
 			body.set("client_assertion_type", CLIENT_ASSERTION_TYPE);
 			body.set(
 				"client_assertion",
-				await this.createClientAssertion(endpoint, key, "HS256"),
+				await this.createClientAssertion(
+					endpoint,
+					this.clientPassword,
+					"HS256",
+				),
 			);
 		}
 
@@ -464,32 +469,29 @@ export class OAuth2Client {
 	}
 
 	/**
-	 * Create a JWT that authenticates the client (RFC 7523 section 2.2).
+	 * Create a JWT that authenticates the client (RFC 7523 section 2.2),
+	 * signed with the client secret (`client_secret_jwt`) or a private key
+	 * (`private_key_jwt`). Without a `kid`, a private JWK's own `kid` is used.
 	 */
 	protected createClientAssertion(
 		endpoint: string,
-		key: CryptoKey,
-		alg: string,
-		header: Record<string, unknown> = {},
-	) {
-		// Drop undefined header values, such as a missing kid.
-		header = Object.fromEntries(
-			Object.entries(header).filter(([, value]) => value !== undefined),
-		);
+		key: string | CryptoKey | JsonWebKey,
+		alg: JWSAlgorithm,
+		kid?: string,
+	): Promise<string> {
 		let now = Math.floor(Date.now() / 1000);
-		return signJWT(
-			{
-				iss: this.clientId,
-				sub: this.clientId,
-				aud: this.options.clientAssertionAudience ?? endpoint,
-				jti: crypto.randomUUID(),
-				iat: now,
-				exp: now + 60,
-			},
-			key,
+		let assertion = new JWT({
+			iss: this.clientId,
+			sub: this.clientId,
+			aud: this.options.clientAssertionAudience ?? endpoint,
+			jti: crypto.randomUUID(),
+			iat: now,
+			exp: now + 60,
+		});
+		return assertion.signWith(key, {
 			alg,
-			header,
-		);
+			header: kid === undefined ? {} : { kid },
+		});
 	}
 }
 

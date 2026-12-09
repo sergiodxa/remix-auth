@@ -7,7 +7,10 @@
       "dependencies": {
         "@remix-run/headers": "^1.0.1",
         "@remix-run/response": "^1.0.2",
+        "@sdxc/crypto": "^2026.12.8",
         "@sdxc/iife": "^2026.10.23",
+        "@sdxc/jwt": "^2026.12.9",
+        "jose": "^6.2.13",
         "type-fest": "^5.2.0",
       },
       "devDependencies": {
@@ -101,7 +104,19 @@
 
     "@remix-run/response": ["@remix-run/response@1.0.4", "", { "dependencies": { "@remix-run/headers": "^1.1.2", "@remix-run/html-template": "^1.0.0", "@remix-run/mime": "^1.0.1" } }, "sha512-0m/600Sper0m7iuVamL/uoIWA8av4J56Ynb77h2PlieNbX+8hoN+H+A4qKiVVo3COvBcTEkfJc41BTkhutoMhw=="],
 
+    "@sdxc/crypto": ["@sdxc/crypto@2026.12.8", "", { "dependencies": { "@sdxc/iife": "2026.10.23", "@sdxc/result": "2026.10.13" }, "peerDependencies": { "@remix-run/data-schema": "^1.0.2", "@sdxc/cli": "2026.12.8" }, "optionalPeers": ["@remix-run/data-schema", "@sdxc/cli"], "bin": { "sdxc-crypto": "dist/cli.js" } }, "sha512-xnHtaT8UPSRVWR7EYp2DIgNoq6Ublsrfx1PM1+TEMd2lC7A8qx0qk/L4ixpXeHuzmd62wyf/SeHGPMPvt5ndGw=="],
+
+    "@sdxc/duration": ["@sdxc/duration@2026.10.13", "", { "dependencies": { "@sdxc/result": "2026.10.13" } }, "sha512-6lUx80cyCDtUKWyLMciJYDldgxUcBDreHwQ2yqgpNPNnZ5wzda8r5AhRJAHySQCEjARqtG/6q/9YAVjtrAO6+A=="],
+
     "@sdxc/iife": ["@sdxc/iife@2026.10.23", "", {}, "sha512-dwV2/mHYgSnFf7yDWXpyfYnskLI8IofVYc3xTglQzzxcbOytYBiajTwN1QTUnF4ROGdrZS4Ke8pZJsGFgoxSfg=="],
+
+    "@sdxc/jwt": ["@sdxc/jwt@2026.12.9", "", { "dependencies": { "@sdxc/duration": "2026.10.13", "@sdxc/result": "2026.10.13", "@sdxc/uuid": "2026.12.9", "jose": "^6.2.13" }, "peerDependencies": { "@remix-run/data-schema": "^1.0.2", "@sdxc/cli": "2026.12.8" }, "optionalPeers": ["@remix-run/data-schema", "@sdxc/cli"], "bin": { "sdxc-jwt": "dist/cli.js" } }, "sha512-r9cjv/3XIZaGHpkAv0Vhod8Gcz5PPLgfFeqT0yjzQJr11a4VXSGdpJGtgLixZTNv65FJgLexdmeFzrRl0GJlQQ=="],
+
+    "@sdxc/result": ["@sdxc/result@2026.10.13", "", { "dependencies": { "@sdxc/types": "2026.10.13" } }, "sha512-aX/mBXFIYiSCeFedO5aymHRRg4ivP21+qUs6eXH4JH0QjiOwTowl2Mi6NgN+nhbCd+0i6xO0qN45+7Hq69JfTA=="],
+
+    "@sdxc/types": ["@sdxc/types@2026.10.13", "", {}, "sha512-sYYHJLV1KItcqGPXi0qqilAz5vnLHgcBYwzDd6fqcCPss+sWr6CDNdps7z+Urtk/fRYMskIKpbzXCsGIMQhCAA=="],
+
+    "@sdxc/uuid": ["@sdxc/uuid@2026.12.9", "", { "dependencies": { "@sdxc/result": "2026.10.13" }, "peerDependencies": { "@remix-run/data-schema": "^1.0.2", "@sdxc/cli": "2026.12.8" }, "optionalPeers": ["@remix-run/data-schema", "@sdxc/cli"], "bin": { "sdxc-uuid": "dist/cli.js" } }, "sha512-QxYWNaIBSgm3dTkaQYepjCMWeOo3Cpca4SEOipMOOk89wSlGkQ/pdrcjd8ZmInQcYxuJCyZyA9m16leYjg8low=="],
 
     "@shikijs/engine-oniguruma": ["@shikijs/engine-oniguruma@3.23.0", "", { "dependencies": { "@shikijs/types": "3.23.0", "@shikijs/vscode-textmate": "^10.0.2" } }, "sha512-1nWINwKXxKKLqPibT5f4pAFLej9oZzQTsby8942OTlsJzOBZ0MWKiwzMsd+jhzu8YPCHAswGnnN1YtQfirL35g=="],
 
@@ -202,6 +217,8 @@
     "is-fullwidth-code-point": ["is-fullwidth-code-point@3.0.0", "", {}, "sha512-zymm5+u+sCsSWyD9qNaejV3DFvhCKclKdizYaJUuHA83RLjb7nSuGnddCHGv0hk+KY7BMAlsWeK4Ueg6EV6XQg=="],
 
     "is-node-process": ["is-node-process@1.2.0", "", {}, "sha512-Vg4o6/fqPxIjtxgUH5QLJhwZ7gW5diGCVlXpuUfELC62CuxM1iHcRe51f2W1FDy04Ai4KJkagKjx3XaqyfRKXw=="],
+
+    "jose": ["jose@6.3.1", "", {}, "sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg=="],
 
     "linkify-it": ["linkify-it@5.0.2", "", { "dependencies": { "uc.micro": "^2.0.0" } }, "sha512-ONTm2jCMAVZjgQa/Fy1kScXsuOoF5NPTsoFBdE1KVIZ2vAh/r9+Bqo+0jINCBYnavTPQZz38QzFTme79ENoN3Q=="],
 
