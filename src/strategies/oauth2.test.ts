@@ -1022,6 +1022,48 @@ describe(OAuth2Strategy.name, () => {
 		},
 	);
 
+	test("discover uses the mTLS endpoint aliases with tls_client_auth", async () => {
+		let requested: string[] = [];
+		let fetch = async (input: RequestInfo | URL) => {
+			if (input instanceof Request) {
+				requested.push(input.url);
+				return Response.json({ access_token: "a", token_type: "Bearer" });
+			}
+			return Response.json({
+				issuer: "https://idp.example",
+				authorization_endpoint: "https://idp.example/authorize",
+				token_endpoint: "https://idp.example/token",
+				mtls_endpoint_aliases: {
+					token_endpoint: "https://mtls.idp.example/token",
+				},
+			});
+		};
+
+		for (let tokenEndpointAuthMethod of [
+			"tls_client_auth",
+			"client_secret_basic",
+		] as const) {
+			let strategy = await OAuth2Strategy.discover(
+				"https://idp.example",
+				{
+					clientId: options.clientId,
+					clientSecret: null,
+					redirectURI: options.redirectURI,
+					scopes: options.scopes,
+					tokenEndpointAuthMethod,
+					fetch: fetch as unknown as typeof globalThis.fetch,
+				},
+				verify,
+			);
+			await strategy.refreshToken("refresh");
+		}
+
+		expect(requested).toEqual([
+			"https://mtls.idp.example/token",
+			"https://idp.example/token",
+		]);
+	});
+
 	test("discover in a subclass returns the subclass", async () => {
 		class SubStrategy<U> extends OAuth2Strategy<U> {}
 

@@ -280,6 +280,20 @@ describe("OAuth2Client token endpoint authentication", () => {
 				}
 			});
 
+			for (let method of [
+				"tls_client_auth",
+				"self_signed_tls_client_auth",
+			] as const) {
+				test(`sends only client_id with ${method}`, async () => {
+					let { headers, body } = await send(operation, "secret", method);
+
+					expect(headers.has("Authorization")).toBe(false);
+					expect(body.get("client_id")).toBe("client-id");
+					expect(body.has("client_secret")).toBe(false);
+					expect(body.has("client_assertion")).toBe(false);
+				});
+			}
+
 			test("private_key_jwt without a key throws", async () => {
 				let client = new OAuth2Client(
 					"client-id",

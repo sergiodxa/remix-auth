@@ -23,6 +23,11 @@ export interface AuthorizationServerMetadata {
 	userinfo_endpoint?: string;
 	end_session_endpoint?: string;
 	introspection_endpoint?: string;
+	/**
+	 * Endpoints to use instead of the regular ones when authenticating with a
+	 * TLS client certificate (RFC 8705 section 5).
+	 */
+	mtls_endpoint_aliases?: Record<string, string>;
 	code_challenge_methods_supported?: string[];
 	token_endpoint_auth_methods_supported?: string[];
 	authorization_response_iss_parameter_supported?: boolean;
@@ -103,6 +108,7 @@ function validateMetadata(
 		userinfo_endpoint: endpoint(raw, "userinfo_endpoint"),
 		end_session_endpoint: endpoint(raw, "end_session_endpoint"),
 		introspection_endpoint: endpoint(raw, "introspection_endpoint"),
+		mtls_endpoint_aliases: endpointAliases(raw, "mtls_endpoint_aliases"),
 		code_challenge_methods_supported: stringArray(
 			raw,
 			"code_challenge_methods_supported",
@@ -213,6 +219,22 @@ function requiredEndpoint(raw: Record<string, unknown>, key: string): string {
 	});
 	assertSecure(url, key);
 	return value;
+}
+
+function endpointAliases(
+	raw: Record<string, unknown>,
+	key: string,
+): Record<string, string> | undefined {
+	let value = raw[key];
+	if (value === undefined) return undefined;
+	if (!isRecord(value)) {
+		throw new OAuth2DiscoveryError(`The ${key} must be an object.`);
+	}
+	let aliases: Record<string, string> = {};
+	for (let name of Object.keys(value)) {
+		aliases[name] = requiredEndpoint(value, name);
+	}
+	return aliases;
 }
 
 function stringArray(

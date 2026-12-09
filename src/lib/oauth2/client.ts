@@ -33,6 +33,9 @@ export enum CodeChallengeMethod {
  *   as `client_assertion` (RFC 7523).
  * - `private_key_jwt`: send a JWT signed with the client's private key as
  *   `client_assertion` (RFC 7523). No client secret is needed.
+ * - `tls_client_auth` and `self_signed_tls_client_auth`: the client
+ *   authenticates with a TLS client certificate (RFC 8705). Only `client_id`
+ *   is sent; the certificate must be set up in the `fetch` you pass.
  *
  * @see https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1
  */
@@ -40,7 +43,9 @@ export type TokenEndpointAuthMethod =
 	| "client_secret_basic"
 	| "client_secret_post"
 	| "client_secret_jwt"
-	| "private_key_jwt";
+	| "private_key_jwt"
+	| "tls_client_auth"
+	| "self_signed_tls_client_auth";
 
 /**
  * A private key used to sign JWTs, with the JWS algorithm to use and the key
@@ -276,6 +281,12 @@ export class OAuth2Client {
 					kid: signingKey.kid,
 				}),
 			);
+		} else if (
+			method === "tls_client_auth" ||
+			method === "self_signed_tls_client_auth"
+		) {
+			// The TLS client certificate authenticates the client.
+			body.set("client_id", this.clientId);
 		} else if (this.clientPassword === null) {
 			// Public client: identify, don't authenticate.
 			body.set("client_id", this.clientId);
