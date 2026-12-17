@@ -11,15 +11,15 @@
 		"type": "git"
 	},
 	"devDependencies": {
-		"@arethetypeswrong/cli": "^0.18.2",
-		"@mswjs/interceptors": "^0.45.6",
+		"@arethetypeswrong/cli": "^0.18.6",
+		"@mswjs/interceptors": "^0.45.15",
 		"@total-typescript/tsconfig": "^1.0.4",
 		"@types/bun": "^1.3.2",
-		"msw": "^3.0.1",
-		"oxlint": "^1.28.0",
-		"prettier": "^3.6.2",
+		"msw": "^3.0.11",
+		"oxlint": "^1.98.0",
+		"prettier": "^3.10.3",
 		"typedoc": "^0.28.14",
-		"typedoc-plugin-mdn-links": "^5.0.10",
+		"typedoc-plugin-mdn-links": "^5.1.1",
 		"typescript": "^7.0.2"
 	},
 	"exports": {
@@ -60,10 +60,10 @@
 	"type": "module",
 	"dependencies": {
 		"@remix-run/headers": "^1.0.1",
-		"@remix-run/response": "^1.0.2",
-		"@sdxc/crypto": "^2026.12.8",
+		"@remix-run/response": "^1.0.5",
+		"@sdxc/crypto": "^2026.12.15",
 		"@sdxc/iife": "^2026.10.23",
-		"@sdxc/jwt": "^2026.12.9",
+		"@sdxc/jwt": "^2026.12.15",
 		"jose": "^6.2.13",
 		"type-fest": "^5.2.0"
 	}
